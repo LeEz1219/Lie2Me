@@ -1,0 +1,6 @@
+#pragma once
+
+namespace sl {
+inline constexpr char appVersion[] = "@PROJECT_VERSION@";
+inline constexpr char appName[] = "Lie2Me v@PROJECT_VERSION@";
+} // namespace sl

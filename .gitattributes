@@ -1,0 +1,7 @@
+* text=auto
+*.sh text eol=lf
+packaging/lie2me text eol=lf
+models.tsv text eol=lf
+vendor/SHA256SUMS text eol=lf
+vendor/lib/* binary
+*.svg text eol=lf

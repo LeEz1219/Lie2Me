@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Lie2Me v0.1.2
+GenericName=Speech and motion analysis
+Comment=Analyze camera, microphone or recorded media on this computer
+Exec=lie2me --desktop
+Icon=lie2me
+Terminal=false
+Categories=AudioVideo;
+StartupNotify=true

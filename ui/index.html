@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lie2Me</title><link rel="icon" type="image/svg+xml" href="lie2me.svg"><link rel="stylesheet" href="app.css">
+<script defer src="icons.js"></script><script defer src="portrait.js"></script><script defer src="layout.js"></script><script defer src="models.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="header">
+<div class="brand"><img src="lie2me.svg" width="32" height="32" alt=""><span id="appName">Lie2Me</span></div>
+<nav><button data-tab="monitor" class="selected"><i data-icon="monitor"></i>Session</button><button data-tab="lab"><i data-icon="flask"></i>Practice lab</button><button data-tab="setup"><i data-icon="sliders"></i>Model setup</button></nav>
+<span class="local"><i data-icon="shield"></i>C++ · On device</span>
+<button id="processor" aria-haspopup="dialog" aria-controls="dialog" disabled><i data-icon="chip"></i><span id="processorLabel">GPU · Auto</span><i data-icon="chevron"></i></button>
+<button id="theme" class="iconbtn" title="Appearance: automatic" aria-label="Appearance: automatic"><i data-icon="auto"></i></button>
+</div></header>
+<main>
+<section id="monitor">
+<div class="toolbar"><h1 id="title">Live analysis</h1>
+<div class="sources" id="modes"><button data-mode="both" class="chosen"><i data-icon="camera"></i>Camera &amp; mic</button><button data-mode="camera">Camera</button><button data-mode="mic">Mic</button><button data-mode="file"><i data-icon="file"></i>File</button></div>
+<div class="right" id="actions">
+<button id="arrange" class="button" title="Arrange cards" aria-label="Arrange cards" aria-controls="layoutBar" aria-expanded="false" disabled><i data-icon="layout"></i><span>Arrange cards</span></button>
+<button id="select" class="button"><i data-icon="open"></i>Open file</button>
+<button id="start" class="button primary" disabled><i data-icon="play"></i>Start session</button>
+<button id="stop" class="button stop" hidden><i data-icon="stop"></i>End session</button>
+<button id="reset" class="button" hidden><i data-icon="plus"></i>New session</button>
+<button id="export" class="button primary" hidden><i data-icon="download"></i>Export report</button>
+</div></div>
+<div id="modelNotice" class="message" hidden><span id="modelActivity"></span> <button id="showSetup" class="link">View progress</button></div>
+<div id="issue" hidden class="message"></div>
+<div id="saved" class="message success" hidden><span id="folder"></span><button id="show">Show folder</button></div>
+<div id="layoutBar" hidden>
+<div class="layoutHint"><i data-icon="layout"></i><div><strong>Arrange cards</strong><span>Drag the handles or use the arrows and column menus.</span></div></div>
+<button class="link" id="restoreLayout">Reset to default</button>
+<button class="button" id="cancelLayout">Cancel</button>
+<button class="button primary" id="saveLayout">Save layout</button>
+</div>
+<div class="summary" id="summary" data-lane="summary" hidden>
+<div class="card" data-card="duration"><span class="minor">Duration</span><b>—</b></div>
+<div class="card" data-card="frames"><span class="minor">Frames analyzed</span><b>—</b></div>
+<div class="card" data-card="lips"><span class="minor">Usable lip frames</span><b>—</b></div>
+<div class="card" data-card="sound"><span class="minor">Sound activity</span><b>—</b></div>
+</div>
+<div class="columns" id="sessionColumns">
+<div class="left" data-lane="left" data-empty="Drop here for the left column">
+<div class="card feed" data-card="feed">
+<div id="stage">
+<canvas id="portrait" width="1440" height="800" aria-hidden="true" hidden></canvas>
+<div id="imagery" hidden><img id="image" alt="Analyzed video frame"><svg id="overlay" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 1000 1000"></svg></div>
+<img id="standbyMask" src="phosphor-mask.svg" alt="" draggable="false">
+<div class="hud"><span id="phase" class="idle">Standby</span><span id="time">00:00:00</span></div>
+<div class="hud bottom"><span id="quality">Position one face in the frame</span><button id="mesh" aria-pressed="true" title="Toggle tracking lines"><i data-icon="focus"></i>Overlay</button></div>
+<div class="progress"><div id="progress"></div></div>
+</div>
+<div class="devices" id="devices"><label id="camRow"><i data-icon="camera"></i><select title="Camera" aria-label="Camera" id="camera"></select></label><label id="micRow"><i data-icon="mic"></i><select title="Microphone" aria-label="Microphone" id="mic"></select></label><button title="Refresh devices" aria-label="Refresh devices" id="refresh"><i data-icon="refresh"></i></button></div>
+<div class="devices" id="fileRow" hidden><i data-icon="file"></i><span id="fileName">Choose a recording</span><label><input type="checkbox" id="withVideo" checked> Video</label><label><input type="checkbox" id="withAudio" checked> Audio</label></div>
+<div id="sessionOptions" class="settingsrow">
+<label id="languageRow"><input type="checkbox" id="english"> Audio is English</label>
+<label id="repairRow" hidden><input type="checkbox" id="repair" checked> Recover skipped work</label>
+</div>
+<div class="devices" id="playing" hidden><i data-icon="signal"></i><span id="sourceName"></span><span id="fps"></span></div>
+</div>
+<article class="card transcript" data-card="captions">
+<div class="cardhead"><h2><i data-icon="captions"></i>English captions</h2><span class="minor">Lips require spoken English</span></div>
+<div id="captions">
+<div class="track"><b class="violet tag"><i data-icon="lips"></i>Lips</b><div id="lips">Waiting for visible speech</div></div>
+<div class="pages" id="lipsPages" hidden><button class="link" id="lipsEarlier">Earlier</button><span id="lipsRange"></span><button class="link" id="lipsLater">Later</button></div>
+<div class="track"><b class="green tag" id="audioTag"><i data-icon="mic"></i>Audio</b><div id="audio">Waiting for sound</div></div>
+<div class="pages" id="audioPages" hidden><button class="link" id="audioEarlier">Earlier</button><span id="audioRange"></span><button class="link" id="audioLater">Later</button></div>
+</div></article>
+</div>
+<div class="rightcol" data-lane="right" data-empty="Drop here for the right column">
+<article class="card game" data-card="game" id="gamePanel" aria-labelledby="gameTitle">
+<div class="cardhead"><h2 id="gameTitle">Lie Meter <span class="experimental">Experimental</span></h2>
+<label class="gameSwitch"><input type="checkbox" role="switch" id="game" aria-label="Lie Meter" checked><span id="gameState" aria-hidden="true">On</span><span class="switchTrack" aria-hidden="true"></span></label></div>
+<div class="liemeter" id="meterReading">
+<svg class="gauge" viewBox="0 0 132 88" aria-hidden="true">
+<path class="gtrack" d="M12 66A54 54 0 0 1 120 66"/>
+<path id="lieArc" class="garc" d="M12 66A54 54 0 0 1 120 66" pathLength="100" stroke-dasharray="0 100"/>
+<path class="ticks" d="M24 66A42 42 0 0 1 108 66" pathLength="100" stroke-dasharray="1 9"/>
+<path class="pulse" d="M46 60H56L62 46L69 69L75 55L78 60H86"/>
+<path id="needle" d="M66 63L31 66L66 69Z"/><circle class="pivot" cx="66" cy="66" r="5"/>
+<text x="12" y="85">0</text><text x="119" y="85">100</text>
+</svg>
+<div><span class="lietitle" id="meterMetric">Baseline change</span><b id="lie">—</b><span id="lieNote" class="minor">Start a session to calibrate.</span></div>
+</div>
+<div id="gameChanges" hidden></div><p class="minor" id="gameSources" hidden></p>
+<div id="meterTools"><button class="link" id="calibrate" disabled hidden>Recalibrate</button>
+<button class="link" id="meterPractice">Set up scripted comparison</button></div>
+</article>
+<article class="card estimates" data-card="estimates">
+<div class="cardhead"><h2><i data-icon="face"></i>Expression &amp; practice</h2>
+<div id="expressionStatus" class="minor"><span id="expressionModel"></span><span id="estimateLabel">Live</span></div></div>
+<div id="expressionScores">
+<div id="expressionRows" role="group" aria-label="Facial expression matches"></div>
+<div class="expressionRow tension"><span>Facial tension</span><div class="meter"><div id="barfacial_tension"></div></div><b id="valfacial_tension">—</b></div>
+<p class="minor disclaimer">Scores show expression matches. Tension tracks lowered brows and pressed lips. These cues alone can’t tell you how someone feels.</p>
+</div>
+<p id="expressionNotice" class="minor" hidden></p>
+<div id="practiceMatch"></div>
+<button class="link" id="expressionPractice">Compare stress and other labels</button>
+</article>
+<article class="card measurements" data-card="movement">
+<div class="cardhead"><h2><i data-icon="activity"></i>Movement</h2><span id="measureLabel" class="minor">Live intensity</span></div>
+<div id="meters"></div>
+<div class="sound"><div class="section"><i data-icon="wave"></i>Audio<span id="pitch"></span><span id="db">— dBFS</span></div><canvas id="wave" width="760" height="76"></canvas></div>
+</article>
+<article class="card timeline" data-card="events">
+<div class="cardhead"><h2><i data-icon="clock"></i>Event log</h2><button id="addNote" class="link" disabled><i data-icon="plus"></i>Add note</button></div>
+<div id="events"><span class="minor">Brief movements and notes will appear here.</span></div>
+</article>
+</div>
+</div>
+<div class="wideStack" data-lane="bottom" data-empty="Drop here for a full-width card">
+<article id="sessionMatches" class="card" data-card="matches" hidden><div id="matchBody" class="block"></div></article>
+<article id="detail" class="card" data-card="details" hidden><div id="detailBody" class="block"></div></article>
+</div>
+<div id="layoutStatus" class="visuallyHidden" role="status"></div>
+<footer>Movement scores show visible activity. Captions are estimates. <button class="link" id="explain">How to read results</button></footer>
+</section>
+
+<section id="lab" hidden>
+<div class="toolbar"><h1>Practice lab</h1><div class="right"><button id="freeze" class="button primary" disabled><i data-icon="plus"></i>Label last 8 seconds</button></div></div>
+<div class="columns"><div class="left">
+<article class="card block"><h2><i data-icon="flask"></i>Personal comparison</h2>
+<p>Use one participant per profile. Save short windows with the participant’s own labels. A future session can show the share of similar examples carrying each label.</p>
+<label class="check"><input type="checkbox" id="practice">Enable comparison for the next session</label>
+<p id="practiceState" class="minor">Off by default. Only labeled feature summaries are stored locally.</p>
+<div id="matches"></div>
+</article>
+<article class="card block"><h2>Reference coverage</h2>
+<p class="minor" id="totals"></p><div id="refs"></div><p id="scriptCheck" class="minor" hidden></p>
+<p class="minor">BA is balanced accuracy on held-out sessions. Chance baseline is 50%. Each row uses the best-covered set of input features. Live comparisons exclude the current session.</p>
+<button class="link danger" id="erase">Delete local examples</button></article>
+</div>
+<article class="card block help"><h2>Collecting examples</h2>
+<h3>1 &nbsp; Start a session</h3><p>Use the same participant and input channels each time. Keep framing consistent. Return here after eight steady seconds.</p>
+<h3>2 &nbsp; Label the window</h3><p>Ask the participant how they felt. Choose “Yes” or “No” for each feeling they report, including stress. Skip anything unknown. For the Lie Meter, choose “Yes” for Scripted false after a deliberately false statement and “No” after a known true statement. Mix the order and use a different prompt each time.</p>
+<h3>3 &nbsp; Compare another session</h3><p>Each label needs at least six yes and six no examples across at least three sessions. Both answers must occur in two or more sessions each.</p>
+<p class="notice">A result of 60% can mean three of five nearby examples were labeled “stressed”. It cannot tell you how stressed someone is or whether they lied. Similar movements can have many causes.</p>
+</article></div>
+</section>
+
+<section id="setup" hidden>
+<div class="toolbar"><h1>Model setup</h1>
+<button id="checkModels" class="button primary" disabled><i data-icon="refresh"></i>Check for updates</button></div>
+<div class="modelStatus">
+<div id="modelMessage" role="status">Loading models…</div>
+<div id="modelProgress" hidden><progress aria-labelledby="modelMessage" id="modelBar" max="100"></progress>
+<span id="modelPercent"></span><button id="cancelModel" class="button">Cancel</button></div>
+</div>
+<div id="modelOptions" class="card"></div>
+</section>
+</main>
+
+<dialog id="resultsHelp" class="help" aria-labelledby="helpTitle">
+<form method="dialog"><h2 id="helpTitle">How to read results</h2><button class="button" autofocus>Done</button></form>
+<div class="helpText">
+<h3>Movement and tracking</h3><p>Intensity scales are independent. They describe visible shapes and motion. A dash means there is no usable measurement. Fast facial changes are sampled from video and can be missed or caused by tracking noise.</p>
+<h3>Expression &amp; practice</h3><p>The seven percentages show which facial expressions look most similar to the current face. They add up to about 100%. Facial tension measures brow lowering and lip pressing separately. Concentration or speech can cause the same movements. None of these scores measures stress or other feelings.</p>
+<p>In Model setup, turn on Face &amp; body tracking and choose FMAE ViT-Large for expression analysis. Turn off FMAE to use MobileFaceNet for faster updates. Use the graphics processor button in the top bar before starting a session. Hover over the active model name in the expression card to see which device is running it.</p>
+<p>To compare stress, enable comparison in Practice lab and label examples using the participant’s own answers. A stressed match of 60% means that 60% of the similar examples carried that label. Session means use only frames with usable measurements.</p>
+<h3>Two caption tracks</h3><p>Face the camera in bright, even light. Aim for 25–30 FPS. The lip reader needs one visible face. Lips support spoken English only. Leave “Audio is English” off to translate. Drafts update as more context arrives. On Stop the latest sentence is checked again. File recovery can take longer than playback. Verify important words against the original.</p>
+<h3>Lie Meter Experimental</h3><p>Keep one face in view or speak clearly for ten usable seconds. Baseline change ranks current movement and pitch against 50 samples from calibration. The 80th percentile means the change exceeded 40 of those samples. A dash means there is too little reliable data. Recalibrate when changing participants.</p>
+<p>With comparison enabled in Practice lab, a scripted lie match ranks similarity to your labeled false statements against held-out practice windows. The meter shows this rank only when the exercises distinguished both labels more often than chance. Neither rank measures the probability that a person lied. Meter readings stay out of reports.</p>
+<h3>Privacy and storage</h3><p>Use consenting participants. Live frames and audio stay in memory. No raw media is exported. Reports can include sensitive transcripts, movement summaries and notes. They are saved only when you click Export report.</p><p id="reportPath" class="minor"></p>
+</div>
+</dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><form id="form"><h2 id="dialogTitle"></h2><div id="fields"></div><div class="buttons"><button class="button" type="button" id="cancel">Cancel</button><button class="button primary" id="confirm">Save</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

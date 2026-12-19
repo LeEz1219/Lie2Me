@@ -1,0 +1,20 @@
+/build/
+/bin/
+# Recover assets from the pinned catalogue. Keep weights and partial downloads local.
+/models/
+/reports/
+/model-packs/
+/settings.json
+/models.json
+/practice.json
+__pycache__/
+.DS_Store
+*.tar.gz
+*.deb
+*.log
+*.part
+core
+core.[0-9]*
+
+# Machine-local CUDA acceleration, excluded from source and release archives.
+/vendor/local-cuda/

@@ -1,0 +1,23 @@
+{
+  "name": "ffmpeg",
+  "version": "8.1.4",
+  "description": "Pinned shared FFmpeg binaries for the Windows release build",
+  "supports": "windows & x64 & !static",
+  "features": {
+    "avdevice": {
+      "description": "Included in the shared distribution"
+    },
+    "avfilter": {
+      "description": "Included in the shared distribution"
+    },
+    "ffmpeg": {
+      "description": "Included in the shared distribution"
+    },
+    "swresample": {
+      "description": "Included in the shared distribution"
+    },
+    "swscale": {
+      "description": "Included in the shared distribution"
+    }
+  }
+}

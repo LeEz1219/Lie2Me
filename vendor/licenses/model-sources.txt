@@ -1,0 +1,58 @@
+Lie2Me model attributions
+
+See models.tsv in the application folder for installed file sizes, SHA-256
+digests and recovery sources. The conversions below take place locally.
+
+Face, body and visual alignment
+Google MediaPipe Face Landmarker, Pose Landmarker Lite and BlazeFace
+short range, float16 version 1. The MediaPipe license is in mediapipe.txt.
+https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector
+
+Facial expression classification · default
+FMAE ViT-Large, fine-tuned on RAF-DB by Mang Ning, Albert Ali Salah and
+Itir Onal Ertugrul. The authors' project is FMAE-IAT, "Representation
+Learning and Identity Adversarial Training for Facial Behavior
+Understanding" (FG 2025).
+https://github.com/forever208/FMAE-IAT
+https://huggingface.co/forever208/FMAE-IAT/blob/cbde05c055692d91a5155ee2007d3f104c07f4cd/FMAE_RAFDB.pth
+
+The publisher labels this checkpoint Creative Commons Attribution 4.0
+International (CC BY 4.0). See CC-BY-4.0.txt and
+https://creativecommons.org/licenses/by/4.0/
+Lie2Me repacks the inference tensors as fmae-rafdb.bin, omitting optimizer
+state, the unused ImageNet head and training metadata. The retained FP32
+weights are unchanged. This credit does not imply endorsement by the authors.
+
+Facial expression classification · lightweight option
+OpenCV Zoo, Progressive Teacher with MobileFaceNet, July 2022.
+Contributed by Jing Jiang and implemented by Chengrui Wang.
+The model facial_expression_recognition_mobilefacenet_2022july.onnx
+is bundled as expression.onnx. See opencv-zoo.txt for Apache 2.0.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/facial_expression_recognition
+
+Speech activity
+Silero Team, Silero VAD v6.2 ONNX distributed by SYSTRAN as
+silero_vad_v6.onnx. See silero.txt and faster-whisper.txt.
+https://github.com/snakers4/silero-vad
+
+Audio transcription and translation
+OpenAI Whisper Base multilingual. See whisper.txt for the MIT license.
+SYSTRAN converted the weights to CTranslate2. See faster-whisper.txt.
+https://github.com/openai/whisper
+https://huggingface.co/Systran/faster-whisper-base
+
+English lip reading
+Auto-AVSR, Ma et al., ICASSP 2023. The mean face template is from the
+mpc001/auto_avsr demo. The INT8 model and tokens are from eschmechel's
+ONNX conversion of LRS3_V_WER19.1, sourced via the Amanvir mirror.
+Lie2Me converts the six-layer visual attention decoder from the same
+checkpoint to CTranslate2 INT8. Revision c0b413f56b164565865a63f00774ee55a9738cc5.
+https://huggingface.co/Amanvir/LRS3_V_WER19.1
+The weights are restricted to non-commercial research under the model
+publisher's terms. The Apache 2.0 license for Auto-AVSR source code does
+not replace these terms.
+https://github.com/mpc001/auto_avsr
+https://huggingface.co/spaces/mpc001/auto_avsr
+https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx

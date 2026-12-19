@@ -1,0 +1,142 @@
+# Lie2Me · historical accuracy and performance
+
+These measurements predate the Lie2Me v0.1.0 naming change. The tables retain the original build numbers.
+
+**Ubuntu development build · 19 December 2026 UTC**
+
+The main change is a second decoding stage for English lip reading. It uses the same visual features as the original model, so each phrase needs one encoder pass. In these comparisons, word errors fell by **15.0% on 1,081 prealigned clips** and **30.1% on 154 full videos**. A few clips got worse and three videos produced no text. The two tests measure different parts of the app and should be read separately.
+
+## English lip reading
+
+All accuracy tests used pictures alone. The original C++ 0.3.0 reader used width-four CTC search. The new reader combines CTC timing with a six-layer visual attention decoder. It keeps up to three candidates for a live draft and eight for the final text. The encoder, vocabulary, template and face detector are unchanged. Both the [encoder](https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx) and the additional [decoder weights](https://huggingface.co/Amanvir/LRS3_V_WER19.1) run locally. The encoder publisher limits use to non-commercial research.
+
+**Word error rate** is total insertions, deletions and substitutions divided by total reference words. Lower is better. A missing caption counts as deletion of every expected word. The scorer applies Unicode normalization and case folding, ignores apostrophes and separates words at punctuation. It keeps digits distinct from number words. Exact matches use the same normalization.
+
+| Test | Clips | Words | Errors in 0.3.0 → 0.4.0 | Word error rate | Exact matches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LRS3 prealigned mouth crops | 1,081 | 7,955 | 2,478 → 2,106 | 31.15% → 26.47% | 273 → 406 |
+| CREMA-D full videos, neutral delivery | 94 | 523 | 60 → 39 | 11.47% → 7.46% | 55 → 68 |
+| CREMA-D full videos, expressive delivery | 60 | 335 | 93 → 68 | 27.76% → 20.30% | 19 → 30 |
+| **All CREMA-D full videos** | **154** | **858** | **153 → 107** | **17.83% → 12.47%** | **74 → 98** |
+
+### Decoder comparison
+
+The [LRS3 test crops](https://huggingface.co/datasets/mattymchen/lrs3-test) contain 1,321 clips in two Parquet files. The first 240 clips of the first file were used for development. The test above uses the remaining 421 clips and all 660 clips of the second file, totaling 60,966 frames. Both decoders received the same scores on the center 88 × 88 pixels of the 96 × 96 grayscale crops. The native comparison command reproduced the scores on both files.
+
+* On 335 clips the new decoder made fewer errors, on 133 it made more and on 613 it tied. Greedy decoding alone made 2,490 word errors.
+* The reduction was 4.68 percentage points. A paired bootstrap over clips gave a 95% interval of 3.81 to 5.56 points. These clips were held out of local tuning. We did not verify speaker separation or the original model training history.
+* This test bypasses face tracking, crop alignment, video quality rejection and live scheduling.
+
+### Full video comparison
+
+[CREMA-D](https://github.com/CheyneyComputerScience/CREMA-D/tree/1658cd342dff90010aa843eaeebd53610a08b1dc) contains short acted statements. The tests used the original videos and the published English prompts. Each clip went through decoding, face and pose tracking, mouth alignment, quality checks and captioning in a fresh app process. The soundtrack was disabled with `--fast --video-only`.
+
+* Speakers 1001–1004 supplied 47 neutral development clips, excluded from the table. Speakers 1005–1012 supplied the 94 neutral evaluation clips. Speakers 1013–1024 supplied 60 additional clips, one per speaker for each of five expressive deliveries. Each of the 12 prompts appears once per expressive delivery.
+* Across 20 evaluation speakers, 15 had fewer errors, two had more and three tied. Of 154 clips, 39 improved, 10 regressed and 105 tied. The reduction was 5.36 percentage points. A paired bootstrap over speakers gave a 95% interval of 3.23 to 7.99 points. Both bootstrap estimates use 10,000 resamples with replacement and reflect only the samples tested.
+* The prior app returned words on all 154 clips. The new app returned words on 151. The three abstentions were all expressive clips. They are included in the error counts. Short, repeated prompts, front-facing speakers and controlled recording conditions limit how well the results predict everyday speech.
+* Both versions processed all 12,598 frames without queue losses, with 12,594 frames accepted by the lip tracker. The movement summaries, per-second timelines and 92 detected movement events were identical across versions on these files. This checks consistency. No ground-truth body or facial event annotations were used.
+
+### Longer recordings
+
+For each of the eight neutral speakers, the same short clips were joined in filename order and re-encoded as lossless video. These eight files reuse the 523 reference words above and are excluded from all other totals. Each version received the same 7,788 frames and the same timing gap in one file. These sequences test phrase boundaries across multiple statements. They do not represent spontaneous conversation.
+
+With the independent face detector and `--fast --video-only --no-pose-face`, errors fell from 55 to 38, or 10.52% to 7.27%. The stronger decoder with fixed time splits made 48 errors. The final version checks for a sustained pause in the 1.5 seconds before a forced split and uses existing lookahead to position the boundary.
+
+Before the final queue adjustment, the same files played at their original speed with face and pose tracking enabled and repair disabled. A second analysis was running during the last six pairs. On the first pass, final lip captions had 65 word errors in 0.3.0 (12.43%) and 46 in the 0.4.0 candidate (8.80%). The median time to the first draft moved from 3.11 to 2.09 seconds on the playback clock. That 0.4.0 candidate processed 7,775 of 7,788 input frames. The previous version missed five tracking frames and the candidate missed 13. Neither lost frames from the lip queue. The 64 timing runs below used the final executable with no other Lie2Me jobs running. In a separate isolated repeat of the first file (speaker 1005), the final app processed 1,075 of 1,075 frames and made 13 word errors in 67 words. This spot check is excluded from the eight-file comparison.
+
+I also tested using pixel motion to adjust the forced split when face tracking was enabled. On the same eight joined files with unpaced tracking it reduced errors from 46 to 40. On eight additional speakers (1025–1032, 96 neutral videos joined by speaker, 536 words) it raised errors from 40 to 42. Two additional speakers improved, two regressed and four tied. Face tracking therefore keeps its existing pause logic. The pixel search is used only with the independent face detector.
+
+## Processor and memory measurements
+
+The trials ran on this computer with Ubuntu 26.04.1 LTS, an Intel Core i9-13900H and 20 available logical CPUs. Both builds used CPU inference, the same existing model files, four OpenMP threads by default and one OpenBLAS thread. The new build also loads its 62.8 MiB INT8 attention decoder.
+
+Each number below is a median over four runs per version, alternating which version ran first. Every run launched a fresh command-line process. Wall time includes model loading, decoding and saving JSON. CPU time adds user and system seconds across threads, so higher CPU time can accompany a shorter wait. Peak resident memory comes from GNU time and is shown in MiB. Other Lie2Me test jobs were kept out of these timing runs. The laptop was also running its normal desktop. The measurements describe this machine and these workloads.
+
+### Offline processing
+
+Each entry shows 0.3.0 → 0.4.0. The five workloads used unpaced file analysis with final captions only.
+
+| Workload | Wall seconds | CPU seconds | Peak MiB |
+| --- | ---: | ---: | ---: |
+| Audio, vision and lips | 5.07 → 3.93 | 11.72 → 14.34 | 867 → 846 |
+| Face and body only | 4.06 → 2.97 | 7.07 → 8.20 | 253 → 282 |
+| Lips with independent detector | 1.81 → 1.85 | 4.23 → 5.09 | 660 → 620 |
+| Vision and lips | 6.91 → 5.17 | 13.20 → 16.36 | 940 → 827 |
+| English audio only | 0.80 → 0.78 | 2.38 → 2.34 | 387 → 387 |
+
+### Original-speed playback
+
+File playback used the input timestamps and disabled automatic repair. Wall time includes playback. The finish column measures the time spent draining work at the end. The last column compares the median number of frames with a fresh pose in each build, followed by the number of input frames.
+
+| Workload | Wall seconds | CPU seconds | Peak MiB | Finish seconds | Fresh pose frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Speech video, 480 × 360 | 10.34 → 10.37 | 15.06 → 16.30 | 948 → 724 | 0.39 → 0.33 | 268.5 → 264.0 of 281 |
+| Mixed tracks, 256 × 256 | 8.84 → 8.80 | 14.20 → 16.10 | 954 → 842 | 0.13 → 0.17 | 171.0 → 169.0 of 178 |
+| HD mixed tracks, 1280 × 720 | 10.79 → 10.72 | 23.95 → 24.91 | 1232 → 1023 | 0.54 → 0.57 | 227.5 → 238.5 of 281 |
+
+The first visual draft on the 480 × 360 recording was ready at 2.98 seconds in the previous build and 2.04 seconds in the new build. On the HD workload the corresponding times were 3.00 and 2.02 seconds. These are median media-clock timestamps measured inside the app. Model startup and the delay until the next screen refresh are excluded.
+
+The new build processed 2,960 of 2,960 input frames over 12 playback trials. No video frames, lip frames or audio blocks were lost to queue overflow.
+
+Combined offline processing used 22.5% less elapsed time and 22.4% more CPU time. Processing face and body measurements with lip reading took 25.2% less elapsed time. Independent lip reading took about 0.04 seconds longer and audio alone about 0.02 seconds less. The parallel pose graphs added about 29 MiB to the face-and-body-only workload. Small differences can vary with background work and CPU frequency.
+
+During HD playback, peak memory fell 16.9% while elapsed time stayed about the same. The number of fresh pose readings varied with workload. The 256 × 256 mixed playback produced two different final lip transcripts in four trials of each version. Other timing inputs had consistent final text within each version. A separate scheduling comparison with an earlier 0.4.0 candidate removed a late draft in all four short speech trials while keeping the same final words and intervals.
+
+### Timing inputs
+
+* `combo.mkv` pairs the 178-frame [TorchAudio visual example](https://download.pytorch.org/torchaudio/doc-assets/avsr/original.gif) at 25 fps with an unrelated synthetic English voice. `phrase.wav` is the same 7.945-second, 16 kHz mono recording. These are workload tests only.
+* `talking.mkv` contains 281 frames at 30 fps. It joins four neutral development clips from speaker 1001 in the order DFA, IOM, TAI and MTI. The video uses lossless FFV1 compression. The spoken reference has 22 words.
+* `hd.mp4` uses the same 281 frames scaled to 960 × 720, padded to 1280 × 720, encoded as H.264 and paired with unrelated synthetic AAC audio. This measures HD processing cost. Upscaling adds no new visual detail.
+
+### Implementation notes
+
+The app retains a single chronological face tracker. For unpaced video at 20 fps or above with at least eight logical CPUs available, two independent pose trackers process alternating frames. Results are combined in time order. Playback and camera input keep one adaptive pose tracker. Under load it can reuse a recent pose to preserve face and lip processing. Coverage and scores can vary with the motion and the hardware.
+
+Audio and visual models can load in parallel. The media reader reuses a bounded number of RGB buffers after all consumers release them. Accurate face landmarks allow shorter alignment lookahead. A later lip draft can be skipped near a file's end, including any video already in the queue. Hidden tabs skip preview encoding. The desktop receives changed captions and events incrementally and the completed report remains self-contained.
+
+The lip reader reuses output buffers for the bundled encoder and asks ONNX Runtime to return unused temporary memory after each pass. On glibc, Lie2Me limits the number of allocator arenas in its own process when no user arena settings are present. It releases unused pages after loading the visual model and at desktop session teardown. A separate native test processed the combined file three times in one process with preview enabled. After each session, resident memory was approximately 132, 181 and 156 MiB. This test covers the analysis engine and excludes the browser's own processes.
+
+## Verification and reproduction
+
+The Ubuntu folder contains the native developer tools. Normal desktop use needs no dataset or terminal. The following optional commands expect local test data and a native DuckDB CLI for the Parquet comparison.
+
+```bash
+./verify.sh --desktop
+./bin/compare_decoders --crops train-00000-of-00002-6d235766a16b101a.parquet --offset 240 --limit 421
+./bin/compare_decoders --crops train-00001-of-00002-a89b175a3b0aa629.parquet --offset 0 --limit 660
+./run.sh --analyze sample.flv --video-only --fast --output result.json
+./bin/benchmark result.json --session-report --reference-file reference.txt --expect lips --json
+./run.sh --analyze longer.mkv --video-only --no-repair --output playback.json
+./bin/benchmark playback.json --session-report --reference-file longer.txt --expect lips --json
+```
+
+For the CREMA-D neutral set use all available files for the speaker IDs above with the suffix `_NEU_XX.flv`. To reconstruct the expressive set, order prompts as `DFA IEO IOM ITH ITS IWL IWW MTI TAI TIE TSI WSI` and deliveries as `ANG DIS FEA HAP SAD`. For delivery index *i* starting at zero, choose prompt index `(speaker − 1013 + 2 × i) mod 12`. Use intensity `MD` for IEO and `XX` for all others. The video filenames and evaluation rules were selected before scoring.
+
+* All eight native test groups passed, covering sessions, audio, vision, lip reading, reports, practice data, media and model management. All 13 model files passed their integrity checks. The built-in model manager recovered a missing attention decoder in an isolated test profile and rejected a truncated repair.
+* Three negative controls ran both with face tracking and with the independent lip detector. A held face frame (90 frames), two simultaneous faces (61 frames) and a generated pattern without a face (400 frames) produced zero captions in six runs. Other kinds of motion can still trigger false captions.
+* Under a four-logical-CPU affinity limit the app used the single-pose path and processed 281 of 281 frames, matching a 22-word development prompt sequence. The export contained HTML, JSON, CSV and a visual SRT, with owner-only permissions.
+* Hidden GTK and WebKit tests exercised live drafts, final captions, the summary, movable cards, stale readings, scripted matching, reset and suspending previews on other tabs. At widths of 840, 1,024 and 1,280 pixels, both tested percentile labels fit their cards. An extended 18.7-second playback check reached the test harness's 60-second limit while automatically replaying video during sustained CPU contention. The same check passed in isolation. The tests used local files and synthetic practice labels. No physical webcam or microphone was accessed for these measurements.
+
+### Short tracking stalls
+
+For camera input and normal playback, the tracking queue has three slots and can temporarily use up to two more when the queued video spans at most 140 ms. This gives the tracker time to catch up before a missed frame causes the app to replay a file. Unpaced file analysis still waits for a free slot.
+
+A stress test paused the tracker four times in the 281-frame recording. Two instrumented runs per setting used eight logical CPUs while a second job ran on other CPUs. These timings are separate from the main benchmarks.
+
+* With 120 ms pauses the three-slot version missed two or three frames and replayed the file both times. The new rule kept all 281 frames on the first pass, reducing median elapsed time from 17.89 to 11.04 seconds. The final captions and their timestamps matched.
+* With 300 ms pauses both versions needed recovery. The larger buffer missed slightly fewer frames, but 22–24 tracking results passed the lip reader's 240 ms deadline, compared with 16 before. All runs recovered the complete recording. A camera stream has no replay.
+* In 12 additional trials without injected delays, both policies processed every frame. Those runs used four, six or eight logical CPUs and never needed more than two waiting frames.
+
+### Slow offline tracking
+
+Under heavy load, a preliminary version used face annotations for only 91 of 97 frames in one clip even though tracking completed. An instrumented test added a 2.275-second delay before the first tracking pass on that file and reproduced the loss. Unpaced analysis now waits for each tracking result, including an explicit missing result on failure. The delayed test then used 97 of 97 annotations. Both runs decoded the same words. Live input keeps its 240 ms wait limit.
+
+The final executable repeated all 154 full videos after the scheduling changes. The caption text and intervals, movement summaries, per-second timelines and detected events all matched the earlier 0.4.0 results. The one change in annotation coverage was the 97-frame clip described above. Rescoring all 308 reports from the old and new builds reproduced the error counts in the table. For a shutdown test, interrupting unpaced processing on four and twelve logical CPUs produced complete partial reports for all 105 and 182 frames received, respectively.
+
+### File recovery under CPU pressure
+
+A separate HD playback run limited the process to two logical CPUs with recovery enabled. The first pass processed 278 of 281 video frames. Automatic replay restored all three missing frames and preserved the first-pass diagnostics. The first pass and replay each made two errors across 22 reference words. The scoring uses completed first-pass captions from `caption_history` and the recovered `captions`. The two short previews in `live_captions` were excluded. The run took 21.79 seconds, including 11.65 seconds for final processing and replay. This recovery requires a local recording.
+
+## What the meter measures
+
+**Baseline change** ranks current movement or pitch changes against 50 calibration samples from ten usable seconds. **Scripted lie match** ranks similarity to the participant’s deliberately false practice examples, using comparison votes on held-out sessions. That rank requires an eligible practice profile and a comparable measurement window. The two ranks have different meanings. Neither is a probability that someone is lying. The tests above check the calculations and display only. They provide no estimate of deception detection accuracy.
