@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://github.com/LeEz1219/Lie2Me/releases/tag/v0.1.2">v0.1.2 preview</a> · <a href="04-User-Guide.md">Illustrated guide</a> · <a href="https://github.com/LeEz1219/Lie2Me/wiki">Wiki</a> · <a href="06-Build-and-Compile-Guide.md">Build from source</a></p>
 
-Lie2Me is a desktop game for exploring how you speak and move. Give a scripted answer, repeat it with a different delivery, and watch the pitch, expression and posture readings alongside the captions. Processing stays on your computer.
+Lie2Me is an experimental lip reading and lie detection App that examines both live webcam feed and uploaded clips. It examines how a person speaks and moves then provides educated guesses based on several open-weight ML models. It gives a report, repeat it with a different delivery, and watch the pitch, expression and posture readings alongside the captions. Processing stays on your computer.
 
 ![Lie2Me v0.1.2 running on Ubuntu. The audio waveform, English captions and a voice pitch change are visible at 23 seconds.](docs/screenshots/live-captions.png)
 
