@@ -27,12 +27,15 @@ else()
   target_sources(lie2me PRIVATE packaging/lie2me.manifest "${PROJECT_BINARY_DIR}/generated/version.rc")
   install(TARGETS lie2me RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
   set(assets ".")
-  # MSVC's linker cannot discover optional ggml backends or Ort providers.
-  # Keep these beside the executable for build-tree tests and installation.
+  # All executables share a runtime directory. Populate it before vcpkg's
+  # post-link scans, even when building only a test or refreshing the SDK.
   file(GLOB inference_dlls CONFIGURE_DEPENDS "${INFERENCE_ROOT}/bin/*.dll")
-  add_custom_command(TARGET lie2me POST_BUILD
+  add_custom_target(stage_inference
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:lie2me>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${inference_dlls} "$<TARGET_FILE_DIR:lie2me>"
+    DEPENDS ${inference_dlls}
     VERBATIM)
+  add_dependencies(slcore stage_inference)
   install(FILES ${inference_dlls} DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(PROGRAMS "${FFMPEG_EXECUTABLE}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   # The manifest creates a dedicated vcpkg prefix for FFmpeg, OpenSSL and JPEG.

@@ -1,6 +1,7 @@
 #include "fmae.hpp"
 #include "cpu.hpp"
 #include "fmae_weights.hpp"
+#include "util.hpp"
 #include <ggml/ggml-cpp.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -35,9 +36,18 @@ ggml_backend_reg_t registry(bool gpu) {
         auto size = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
         if (!size || size >= path.size()) return nullptr;
         path.resize(size);
-        auto file = fs::path(path).parent_path() / (graphics ? "ggml-vulkan.dll" : "ggml-cpu.dll");
-        auto utf8 = file.u8string();
-        return ggml_backend_load(reinterpret_cast<const char*>(utf8.c_str()));
+        const auto dir = fs::path(path).parent_path();
+        auto loadDll = [&](const wchar_t* name) {
+            const auto utf8 = (dir / name).u8string();
+            return ggml_backend_load(reinterpret_cast<const char*>(utf8.c_str()));
+        };
+        if (graphics) return loadDll(L"ggml-vulkan.dll");
+        // Windows checks OS support for AVX state. ggml checks the variant's
+        // CPUID requirements before calling its backend initialization code.
+        if (IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE)) {
+            if (auto fast = loadDll(L"ggml-cpu-haswell.dll")) return fast;
+        }
+        return loadDll(L"ggml-cpu.dll");
 #else
         Dl_info origin{};
         if (!dladdr(reinterpret_cast<void*>(&ggml_backend_load), &origin) || !origin.dli_fname)
@@ -258,7 +268,16 @@ Logits Model::predict(std::span<const float> patches) {
 }
 
 void testModel(const fs::path& file, Processor processor) {
+    const auto trace = std::getenv("LIE2ME_MODEL_DIAGNOSTICS");
+    const bool diagnostics = trace && std::string_view(trace) == "1";
+    const auto start = now();
     Model model(file, processor);
+    if (diagnostics)
+        std::cerr << "FMAE loaded in " << str(now() - start) << "s requested=" << processorName(processor)
+                  << " actual=" << processorName(model.device().processor) << " starting first prediction\n";
+    const auto loaded = now();
     model.predict(std::vector<float>(inputSize));
+    if (diagnostics)
+        std::cerr << "FMAE first prediction completed in " << str(now() - loaded) << "s\n";
 }
 } // namespace sl::fmae

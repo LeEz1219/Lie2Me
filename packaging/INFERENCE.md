@@ -22,7 +22,14 @@ uses DUMPBIN and [LIB /DEF](https://learn.microsoft.com/en-us/cpp/build/referenc
 to make import libraries under `build/inference/lib`. Preserve the original
 DLL names under `build/inference/bin` when copying them beside `lie2me.exe`.
 These include the Intel OpenMP runtime for CTranslate2 and the separately
-loaded ggml CPU and Vulkan backends. A graphics driver with Vulkan support
+loaded ggml CPU and Vulkan backends. The Windows bootstrap builds both
+`ggml-cpu.dll` (portable x64) and `ggml-cpu-haswell.dll` (AVX2). Windows
+must report AVX2 support and ggml must accept the processor features before
+the faster module runs. If it cannot load, the portable module remains
+available. Refresh older SDKs by running the bootstrap again. Cached builds
+should key both `bin` and `lib` on the bootstrap script's contents.
+
+A graphics driver with Vulkan support
 is needed for GPU expression analysis. The CPU backend works without a
 Vulkan loader. NVIDIA Whisper acceleration additionally uses cuBLAS 12
 (`cublas64_12.dll` and its dependencies).

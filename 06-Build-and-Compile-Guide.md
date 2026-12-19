@@ -167,6 +167,14 @@ python packaging\build-native.py --qt "%QT_ROOT_DIR%" --skip-bootstrap --smoke
 
 The second command reuses the inference SDK, reconfigures tests with the assets present, stages a fresh directory and runs a generated video from outside the source tree. The old stage is retained under `build\windows\previous-*` on a successful replacement. Look for the final `Built` line from the Python helper after `--smoke`. Windows can hide `Native desktop smoke passed.` in a GUI process. Running a Windows GUI program directly in Command Prompt can return immediately without console output. The Python helper waits for the process and checks its exit code.
 
+### 6. Check a hosted Windows run
+
+Use the release triplet and FFmpeg overlay in step 4 for both dependency installation and the CMake configure step. Budget for a cold build of the inference SDK and media libraries on the same runner. Cache `build/inference/bin` and `build/inference/lib` together, keyed on the bootstrap script. Keep the media cache separate and include the manifest and both overlays in its key.
+
+Verify baseline files in the checkout before calling the helper with `--smoke`. The installed video check needs the three tracking files and the FMAE weights in `models`. An external `LIE2ME_MODELS` directory can supply CTest but the installer only uses the checkout. The helper checks file sizes up front and launches the staged app and FFmpeg with only the staged binaries and Windows system directories on PATH.
+
+Read the individual command timings and `build/windows/ctest.xml` for per-suite results. The `fmae` output reports the selected device and prediction durations. The `models` output separates bundle verification, model loading and the first prediction. Look for the loaded ggml DLL in `build/windows/Testing/Temporary/LastTest.log`. A CPU result for all four preferences is expected on a runner without a usable Vulkan adapter. Confirm GPU routing on a Windows machine with the intended adapter.
+
 ## macOS
 
 ### 1. Check the Mac and tools
@@ -246,7 +254,7 @@ If you installed a newer revision, its hashes may legitimately differ. Keep that
 ## Reading verification results
 
 * **Configured** means CMake found the tools and produced build instructions. **Built** at the end of the native helper means compilation, tests and staging succeeded. A stale program can still open after a failed build. Always check the last command's result.
-* **100% tests passed** covers only registered tests. Use `ctest --test-dir build -N` on Ubuntu. Replace `build` with `build\windows` or `build/macos` on the other platforms. Check the list before comparing runs. Expect ten suites on Ubuntu and nine on the native Qt builds. Missing model groups can skip cases inside a passing suite without changing the suite count. On the Qt builds the synthetic audio check can skip speech generation when FFmpeg lacks the `flite` filter. Ubuntu verification requires this filter. Inspect `Testing/Temporary/LastTest.log` inside the build directory.
+* **100% tests passed** covers only registered tests. Use `ctest --test-dir build -N` on Ubuntu. Replace `build` with `build\windows` or `build/macos` on the other platforms. Check the list before comparing runs. Expect ten suites on Ubuntu and nine on the native Qt builds. Missing model groups can skip cases inside a passing suite without changing the suite count. With the audio models installed, Qt builds use a [fixed speech clip](tests/fixtures/README.md) and Ubuntu generates the phrase with the FFmpeg `flite` filter. Inspect `Testing/Temporary/LastTest.log` inside the build directory.
 * **Native desktop smoke passed.** confirms that the program reached the expected state using a generated input. It does not validate camera capture, microphone quality, transcript accuracy, GPU speed or the meaning of a score.
 * To check real devices, first open a short, consented test file with **CPU only** selected. Stop the session, change the graphics preference, repeat the same input and compare the actual processor reported by the app. Then try the camera and microphone separately. A platform with only one GPU cannot demonstrate a switch between two physical adapters. Keep the recording conditions identical. See [accuracy and testing](05-Accuracy-and-Testing.md) for the difference between a successful launch and an accuracy result.
 

@@ -360,7 +360,7 @@ async function poll(){
  // A poll can have been queued before recalibration.
  if(revision!==gameRevision){delete s.game_enabled;delete s.game}
  update(s)
- if(info.smoke)checkSmoke(s)
+ if(info.smoke)await checkSmoke(s)
  if(active())timer=setTimeout(poll,75)
  }catch(e){toast(e.message);if(active()){renderGame();timer=setTimeout(poll,1000)}}
 }
@@ -570,7 +570,9 @@ on('freeze',async()=>{
 })
 // Verify the real standby and running views on normal poll updates. The
 // offscreen browser can throttle interval timers during short recordings.
-let smokeStandby=false,smokeLoading=false,smokeLive=false
+let smokeLoading=false,smokeLive=false
+const standbyChecks={}
+const liveChecks={running:false,controls:false,layout:false,meter:false,expressions:false}
 function gaugeVisible(){
  const gauge=document.querySelector('#gamePanel .gauge')
  return !$('gamePanel').hidden&&gauge.getBoundingClientRect().width>0&&
@@ -583,14 +585,14 @@ function smokePreview(){
  const shown=()=>mask.getBoundingClientRect().height>0
  try{
   pick('both')
-  if(!shown()||!$('portrait').hidden)return false
+  standbyChecks.cameraAndMic=shown()&&$('portrait').hidden
   pick('camera')
-  if(!shown())return false
+  standbyChecks.camera=shown()
   video.hidden=false
-  if(shown())return false
+  standbyChecks.videoHidesMask=!shown()
   video.hidden=true
   pick('mic')
-  return !shown()&&!$('portrait').hidden
+  standbyChecks.microphone=!shown()&&!$('portrait').hidden
  }finally{video.hidden=wasHidden;pick(initial)}
 }
 function smokeLayout(){
@@ -652,18 +654,31 @@ function smokeMeter(s){
   return $('lie').textContent==='—'&&!meter.hasAttribute('aria-valuenow')&&$('gameSources').hidden
  }finally{renderGame(s)}
 }
-function checkSmoke(s){
- if(!smokeLive&&phase==='running'&&gaugeVisible()&&!$('game').disabled&&s.game_enabled===true&&s.game?.status)smokeLive=smokeLayout()&&smokeMeter(s)&&smokeExpressions(s)
+async function checkSmoke(s){
+ if(!smokeLive&&phase==='running'){
+  liveChecks.running=true
+  if(gaugeVisible()&&!$('game').disabled&&s.game_enabled===true&&s.game?.status){
+   liveChecks.controls=true
+   liveChecks.layout=smokeLayout()
+   liveChecks.meter=liveChecks.layout&&smokeMeter(s)
+   liveChecks.expressions=liveChecks.meter&&smokeExpressions(s)
+   smokeLive=liveChecks.expressions
+  }
+ }
  if(!done())return
  const icon=document.querySelector('.brand img')
  const brandReady=icon?.complete&&icon.naturalWidth>0&&icon.naturalWidth===icon.naturalHeight&&
   icon.getBoundingClientRect().width===32&&icon.getBoundingClientRect().height===32&&
   info.appName?.startsWith('Lie2Me v')&&document.title===info.appName&&$('appName').textContent===info.appName
  const mask=$('standbyMask')
- const ok=brandReady&&mask.complete&&mask.naturalWidth>0&&smokeStandby&&smokeLoading&&smokeLive&&phase==='done'&&!$('summary').hidden&&
-  $('gamePanel').hidden&&$('practice').disabled&&$('lie').textContent==='—'&&s.errors.length===0&&!$('processor').disabled&&s.processor_preference===info.processor&&
-  s.captions.every(c=>!c.provisional)&&(s.kinds.includes('audio')?s.captions.length>0:
-   s.frames>0&&s.models.vision==='ready'&&s.models.expression==='ready'&&!!s.expression_device_name)
+ const checks={brand:!!brandReady,mask:mask.complete&&mask.naturalWidth>0,...standbyChecks,loading:smokeLoading,
+  ...liveChecks,completed:phase==='done',summary:!$('summary').hidden,
+  game:$('gamePanel').hidden&&$('practice').disabled&&$('lie').textContent==='—',noErrors:s.errors.length===0,
+  processor:!$('processor').disabled&&s.processor_preference===info.processor,
+  captions:s.captions.every(c=>!c.provisional),media:s.kinds.includes('audio')?s.captions.length>0:
+   s.frames>0&&s.models.vision==='ready'&&s.models.expression==='ready'&&!!s.expression_device_name}
+ const ok=Object.values(checks).every(Boolean)
+ await call('smokeReport',{checks,phase,frames:s.frames,models:s.models,device:s.expression_device,errors:s.errors})
  window.webkit.messageHandlers.lie2me.postMessage(ok?'pass':'fail')
 }
 async function init(){
@@ -680,12 +695,20 @@ async function init(){
  await poll()
  if(info.smoke){
   // Explicit file-only offscreen integration test. No device sessions can start in this mode.
+  // The native bridge can answer before the hidden view has loaded its images
+  // and laid out the standby screen. Wait for the page before measuring it.
+  if(document.readyState!=='complete')await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}))
+  await document.fonts.ready
   $('processor').click()
   const gpuOptions=all('[name="processor"]')
-  const ready=$('dialog').open&&gpuOptions.length===4&&gpuOptions.some(o=>o.checked&&o.value===info.processor)&&
-   gpuOptions.every(o=>o.disabled===(!['cpu','auto'].includes(o.value)&&!info.graphics.some(g=>g.kind===o.value)))
+  standbyChecks.processorDialog=$('dialog').open
+  standbyChecks.processorOptions=gpuOptions.length===4&&gpuOptions.some(o=>o.checked&&o.value===info.processor)
+  standbyChecks.processorAvailability=gpuOptions.every(o=>o.disabled===(!['cpu','auto'].includes(o.value)&&!info.graphics.some(g=>g.kind===o.value)))
   $('cancel').click()
-  smokeStandby=ready&&smokePreview()&&gaugeVisible()&&!$('game').disabled&&!$('practice').disabled&&$('lie').textContent==='—'
+  smokePreview()
+  standbyChecks.standbyGauge=gaugeVisible()
+  standbyChecks.standbyControls=!$('game').disabled&&!$('practice').disabled
+  standbyChecks.standbyReading=$('lie').textContent==='—'
   $('english').checked=true
   $('start').click()
  }

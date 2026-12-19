@@ -34,6 +34,13 @@ struct DesktopApp {
     // Only the native file picker may supply a local path. Never use a
     // selection supplied by page JavaScript, even for malformed requests.
     Json action(string key, const Json &req, const fs::path &selected = {}) {
+        if (smoke && key == "smokeReport") {
+            // The Windows GUI process may have no console. Only the test
+            // harness can opt in to a report in its temporary profile.
+            if (const auto flag = std::getenv("LIE2ME_SMOKE_REPORT"); flag && std::string_view(flag) == "1")
+                write_private(home / "smoke.json", dump(req));
+            return Json::object();
+        }
         if (key == "init") {
             const auto preferences = settings::load(home / "settings.json");
             return {{"appName", appName},
