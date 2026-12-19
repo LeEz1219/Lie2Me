@@ -25,7 +25,7 @@ These are [recorded development experiments](PERFORMANCE.md) from before the v0.
 | CREMA-D expressive videos | 60 | 335 | 93 → 68 | 27.76% → 20.30% | 19 → 30 |
 | **CREMA-D total** | **154** | **858** | **153 → 107** | **17.83% → 12.47%** | **74 → 98** |
 
-**Aligned mouths.** [LRS3](https://arxiv.org/abs/1809.00496) supplied 1,321 clips in the selected shards. Local development used the first 240 rows. All three decoders saw the same remaining crops. Greedy CTC made 2,490 edits. Joint decoding therefore achieved the **lowest observed aggregate WER among those three configurations**. Against width four it improved 335 clips, worsened 133 and tied 613. The absolute gain was $100(2478-2106)/7955=4.68$ percentage points. Relative error reduction was $372/2478=15.0\%$. The reported paired 95% bootstrap interval for the absolute gain was 3.81–5.56 points across 10,000 clip resamples. Shared speakers could narrow that interval artificially. Speaker separation and pretraining overlap remain unverified. This comparison bypasses face detection, alignment and live scheduling.
+**Aligned mouths.** [LRS3](https://arxiv.org/abs/1809.00496) supplied 1,321 clips in the selected shards. Local development used the first 240 rows. All three decoders saw the same remaining crops. Greedy CTC made 2,490 edits. Joint decoding therefore achieved the **lowest observed aggregate WER among those three configurations**. Against width four it improved 335 clips, worsened 133 and tied 613. The absolute gain was $100(2478-2106)/7955=4.68$ percentage points. Relative error reduction was $372/2478=15.0$%. The reported paired 95% bootstrap interval for the absolute gain was 3.81–5.56 points across 10,000 clip resamples. Shared speakers could narrow that interval artificially. Speaker separation and pretraining overlap remain unverified. This comparison bypasses face detection, alignment and live scheduling.
 
 **Full videos.** The [CREMA-D](https://pubmed.ncbi.nlm.nih.gov/25653738/) comparison excluded four development actors and included 20 evaluation actors. Picture-only, unpaced processing exercised tracking, alignment, gating and decoding. Errors fell by 5.36 points, or 30.1% relatively. Resampling speakers in pairs across versions gave a 95% interval of 3.23–7.99 points in 10,000 draws. Fifteen actors improved, two regressed and three tied. The new version returned words on 151/154 videos. All three abstentions occurred on expressive clips and counted as deletions. The expressive subset had higher error, but the two subsets also used different actors. A causal test of delivery would cross the same actors and prompts with both conditions. Twelve repeated acted prompts leave spontaneous speech an open question.
 
@@ -106,7 +106,7 @@ Undefined ratios are `null`. Report per-label and pooled counts. For example, 8 
 **Baseline change** in [game.cpp](src/game.cpp) uses the first 50 smoothed samples per usable signal, one per 0.2 seconds of observed time. Lip press, brow lowering, head turn, hand and torso motion, blink rate and voiced pitch can become ready at different times. For the current usable set, let $W$ be total cue weight, $m$ the weighted sum of absolute scaled departures from the calibration means, and $b_j$ the same sum for calibration index $j$. The rank is
 
 $$
-\frac{100}{50}\sum_{j=1}^{50}\mathbf{1}\{b_j+0.025W<m\}.
+\frac{100}{50}\sum_{j=1}^{50}\mathbf{1}[b_j+0.025W \lt m].
 $$
 
 A constant trace gives zero. Missing or stale observations can suspend scoring. Test jitter just inside and outside the margin, equal upward and downward changes, a switched participant, long gaps and changes in which signals qualify. Estimate false excursions per quiet minute and recovery time after a standardized movement. Adjacent smoothed samples are correlated. A rank of 90 means 45 reference values cleared the comparison margin, with no implication of a 90% probability of deception.
@@ -139,7 +139,7 @@ This is a **proposed experimental procedure**. The desktop does not silently ret
 Let $D(i,j)$ be the least unit-cost edit count aligning the first $i$ reference words and $j$ hypothesis words. Initialize $D(i,0)=i$ and $D(0,j)=j$. The [implemented recurrence](include/lips_benchmark.hpp) is
 
 $$
-D(i,j)=\min\{D(i-1,j)+1,\ D(i,j-1)+1,\ D(i-1,j-1)+\mathbf{1}[r_i\ne h_j]\}.
+D(i,j)=\min\lbrace D(i-1,j)+1,\ D(i,j-1)+1,\ D(i-1,j-1)+\mathbf{1}[r_i\ne h_j]\rbrace.
 $$
 
 **Proof.** An optimal alignment ends with a deletion, insertion, or aligned pair. Removing that operation must leave an optimal smaller alignment, since a cheaper prefix would improve the original. Conversely each candidate appends a legal operation to an optimal prefix. Induction on $i+j$ proves equality. The [Wagner–Fischer algorithm](https://computingbiology.github.io/docs/wagner1974.pdf) takes $O((R+1)(H+1))$ time for lengths $R,H$ assuming constant-cost word comparison. Keeping the shorter dimension in one row needs $O(1+\min(R,H))$ auxiliary space. Exact word alignment gives no measure of translation equivalence.
@@ -175,11 +175,11 @@ With $T$ frames, vocabulary $V$, width $B$, shortlist $K=\max(8,2B)$ and $L$ sea
 
 **Winner stability.** Suppose each raw logit changes by at most $\epsilon$. A top-two gap $g$ can shrink by at most $2\epsilon$, since the winner can drop by $\epsilon$ while a competitor rises by $\epsilon$. Thus $g>2\epsilon$ preserves the winner. The [FMAE test](tests/test_fmae.cpp) compares zero and sinusoidal input tensors against independent FP32 values. Their reference gaps are 0.392318 and 1.048591, both above twice the largest allowed deviation of 0.02 on GPU. The CPU tolerance is 0.001. This proves stability for the passing fixtures. Near-ties on real faces require separate checks.
 
-**Proposed calibration.** Collect raw logits $z_i$ before smoothing and independently annotated visible categories $y_i$ in an instrumented build. For one fixed classifier choose inverse temperature $\beta\in[b_0,b_1]$, $0<b_0<b_1$, to minimize mean log loss on $N$ calibration samples. Define $p_i=\operatorname{softmax}(\beta z_i)$. [Guo et al.](https://proceedings.mlr.press/v70/guo17a.html) investigate this family.
+**Proposed calibration.** Collect raw logits $z_i$ before smoothing and independently annotated visible categories $y_i$ in an instrumented build. For one fixed classifier choose inverse temperature $\beta\in[b_0,b_1]$, $0<b_0<b_1$, to minimize mean log loss on $N$ calibration samples. Define $p_i=\mathrm{softmax}(\beta z_i)$. [Guo et al.](https://proceedings.mlr.press/v70/guo17a.html) investigate this family.
 
 $$
 \ell(\beta)=\frac{1}{N}\sum_i\left(\log\sum_c e^{\beta z_{ic}}-\beta z_{i y_i}\right),\qquad
-\ell''(\beta)=\frac{1}{N}\sum_i\operatorname{Var}_{c\sim p_i}(z_{ic})\ge0.
+\ell''(\beta)=\frac{1}{N}\sum_i\mathrm{Var}_{c\sim p_i}(z_{ic})\ge0.
 $$
 
 **Proof.** Differentiating log-sum-exp gives the expected logit. Differentiating again gives the second moment minus the squared mean. Convexity makes a left endpoint with nonnegative derivative or a right endpoint with nonpositive derivative optimal. Otherwise bisect the derivative's sign change. After $k$ iterations some minimizer lies in an interval of width $(b_1-b_0)/2^k$. With $C$ classes, precision $\eta$ in interval width costs $O(NC(1+\log((b_1-b_0)/\eta)))$ time for $0<\eta<b_1-b_0$. Positive scaling preserves the raw winning class. Recheck post-smoothing decisions, log loss, Brier score and reliability by score bin on independent recordings. An optimum in this one-parameter family gives no guarantee of perfectly calibrated predictions.
@@ -193,15 +193,15 @@ $$
 For independent, identically distributed groups and a **fixed** catalog chosen before seeing those groups, let each group's loss lie in $[0,1]$, for example its fraction of clips with any transcript error including failures. [Hoeffding's inequality](https://www.jstor.org/stable/2282952) and a union bound over $M$ configurations give
 
 $$
-\Pr\!\left(\max_j|\widehat R_j-R_j|>\epsilon\right)
+\Pr\left(\max_j|\widehat R_j-R_j|>\epsilon\right)
 \le 2M e^{-2n\epsilon^2}.
 $$
 
-Set $\epsilon=\sqrt{\log(2M/\delta)/(2n)}$. With probability at least $1-\delta$, for the empirical winner $\hat j$ and population winner $j^*$,
+Set $\epsilon=\sqrt{\log(2M/\delta)/(2n)}$. With probability at least $1-\delta$, for the empirical winner $\hat j$ and population winner $j^{\ast}$,
 
 $$
 R_{\hat j}\le\widehat R_{\hat j}+\epsilon
-\le\widehat R_{j^*}+\epsilon\le R_{j^*}+2\epsilon.
+\le\widehat R_{j^{\ast}}+\epsilon\le R_{j^{\ast}}+2\epsilon.
 $$
 
 For $M=10$ and $\delta=0.05$, a conservative uniform margin $\epsilon=0.05$ requires at least 1,199 independent groups. The winner's excess bound is then 0.10. Raw WER is unbounded, so this example cannot certify the historical WER results. Adaptive reuse of the evaluation groups also invalidates this fixed-catalog argument.

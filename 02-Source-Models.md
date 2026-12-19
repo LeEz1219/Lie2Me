@@ -57,7 +57,7 @@ a=\frac{\sum_i\overline{(x_i-\bar x)}(y_i-\bar y)}{D},
 \qquad b=\bar y-a\bar x .
 $$
 
-**Proof.** Centering splits the objective into a term independent of $b$ and $n|b+a\bar x-\bar y|^2$. Setting the latter to zero leaves $D|a|^2-2\operatorname{Re}(\bar a C)+\sum_i|y_i-\bar y|^2$, where $C$ is the numerator above. Completing the square gives $D|a-C/D|^2$ plus a constant. If $a\ne0$, multiplication by $a$ scales distances by $|a|$ and rotates directions by its argument. Its real matrix has determinant $|a|^2>0$, excluding reflections. $\square$
+**Proof.** Centering splits the objective into a term independent of $b$ and $n|b+a\bar x-\bar y|^2$. Setting the latter to zero leaves $D|a|^2-2\mathrm{Re}(\bar a C)+\sum_i|y_i-\bar y|^2$, where $C$ is the numerator above. Completing the square gives $D|a-C/D|^2$ plus a constant. If $a\ne0$, multiplication by $a$ scales distances by $|a|$ and rotates directions by its argument. Its real matrix has determinant $|a|^2>0$, excluding reflections. $\square$
 
 Lie2Me fits template-to-image coordinates directly for expressions. It fits image-to-template coordinates for speech and inverts the result for sampling. With noisy correspondences these objectives can differ. Both sample the original pixels with bilinear interpolation. Expression crops must span at least 56 source pixels and retain at least 80% coverage. There is no analogous guarantee for out-of-plane rotation, drift, obstruction or an erroneous anchor. Robust fitting offers an alternative when outliers dominate. Four points leave little redundancy for identifying one.
 
@@ -74,18 +74,18 @@ The architecture extends the [Vision Transformer](https://arxiv.org/abs/2010.119
 **Why use a masked training objective?** Let $Z$ be the withheld patch target, $V$ the visible context including the mask, and $f(V)$ any square-integrable reconstruction. With $m(V)=E[Z\mid V]$, expanding the squared error gives
 
 $$
-E\|Z-f(V)\|^2
-=E\|Z-m(V)\|^2+E\|m(V)-f(V)\|^2.
+E\lVert Z-f(V)\rVert^2
+=E\lVert Z-m(V)\rVert^2+E\lVert m(V)-f(V)\rVert^2.
 $$
 
-The cross term vanishes because $E[Z-m(V)\mid V]=0$. Thus the best squared-error function of the visible patches is their conditional prediction of the hidden target. The gain over the best constant prediction is $E\|m(V)-E[Z]\|^2$. It is strictly positive only if context changes this prediction on a set of positive probability. This idealized argument explains a reason to learn spatial dependencies. It gives no classification bound for a finite trained network or for transfer to a new camera.
+The cross term vanishes because $E[Z-m(V)\mid V]=0$. Thus the best squared-error function of the visible patches is their conditional prediction of the hidden target. The gain over the best constant prediction is $E\lVert m(V)-E[Z]\rVert^2$. It is strictly positive only if context changes this prediction on a set of positive probability. This idealized argument explains a reason to learn spatial dependencies. It gives no classification bound for a finite trained network or for transfer to a new camera.
 
 The [pinned weight card](https://huggingface.co/forever208/FMAE-IAT/raw/cbde05c055692d91a5155ee2007d3f104c07f4cd/README.md) lists [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [authors’ training repository](https://raw.githubusercontent.com/forever208/FMAE-IAT/master/LICENSE) separately lists **CC BY-NC 4.0**. Preserve the distinction and clarify any uncertainty with the rights holders before commercial use. Lie2Me's [converter](src/fmae_weights.cpp) checks a specific serialized layout and copies the retained FP32 values unchanged from the 3,644,093,965-byte source. It excludes optimizer state, training metadata and the unused ImageNet head. This is a format change. Retain the author names, source, change description and [license](vendor/licenses/CC-BY-4.0.txt). This attribution concerns the weights, without granting access to the training images or implying author endorsement.
 
-The [native graph](src/fmae.cpp) receives a $224\times224$ RGB crop. After scaling channels to $[0,1]$, it subtracts $(0.485,0.456,0.406)$ and divides by $(0.229,0.224,0.225)$ componentwise. Each $16\times16$ patch contributes 768 values. Projecting 196 such vectors to width $d=1024$, adding a class token and positional vectors gives $n=197$ rows. In each of 24 blocks, pre-normalized attention and a width-$4096$ GELU feed-forward transformation each have a residual connection. For a single head,
+The [native graph](src/fmae.cpp) receives a $224\times224$ RGB crop. After scaling channels to $[0,1]$, it subtracts $(0.485,0.456,0.406)$ and divides by $(0.229,0.224,0.225)$ componentwise. Each $16\times16$ patch contributes 768 values. Projecting 196 such vectors to width $d=1024$, adding a class token and positional vectors gives $n=197$ rows. In each of 24 blocks, pre-normalized attention and a width-4096 GELU feed-forward transformation each have a residual connection. For a single head,
 
 $$
-A=\operatorname{softmax}_{\rm row}(QK^\top/\sqrt{64}),\qquad H=AV.
+A=\mathrm{softmax}_{\mathrm{row}}(QK^\top/\sqrt{64}),\qquad H=AV.
 $$
 
 There are 16 heads. The scale $1/8$ is the one in [Vaswani and colleagues' scaled dot-product attention](https://arxiv.org/abs/1706.03762) for this head width. With independent zero-mean, unit-variance query and key coordinates and independent products across coordinates, the unscaled dot product has variance 64. Division by eight restores unit variance. This calculation motivates the scale under an idealization. Learned coordinates need not be independent. Each row of $A$ sums to one with nonnegative entries, so each row of $H$ lies in the convex hull of the value vectors before projection and residual addition.
@@ -99,7 +99,7 @@ $$
 =61{,}553{,}695{,}744\ \mathrm{MACs}.
 $$
 
-At this crop size the attention products contribute only $n/(6d+n)\approx3.1\%$ of those block MACs. Quadratic growth with sequence length alone is a poor explanation of this model's cost. The tensor stream holds $1{,}213{,}235{,}228/4=303{,}308{,}807$ FP32 scalars. It accounts for 73.7% of all catalog bytes. These arithmetic counts exclude activation evaluation, memory traffic, parallelism and device transfers.
+At this crop size the attention products contribute only $n/(6d+n)\approx3.1$% of those block MACs. Quadratic growth with sequence length alone is a poor explanation of this model's cost. The tensor stream holds $1{,}213{,}235{,}228/4=303{,}308{,}807$ FP32 scalars. It accounts for 73.7% of all catalog bytes. These arithmetic counts exclude activation evaluation, memory traffic, parallelism and device transfers.
 
 ### 3.2. MobileFaceNet and latency
 
@@ -131,14 +131,14 @@ The [Silero Team](https://github.com/snakers4/silero-vad) developed Silero VAD. 
 [`SpeechGate`](src/audio.cpp) takes mono 16 kHz PCM in sub-blocks up to 100 ms. It constructs 20 steps of 512 samples, totaling 640 ms, and prepends 64 context samples to each step with zero fill at the start. The two 128-element recurrent states start at zero on each call. Each decision therefore depends on a finite rolling window. On the resulting speech scores $p_i$, its decision is
 
 $$
-g=\mathbf{1}\!\left[\max_{i=17,\ldots,20}p_i\ge0.5\right].
+g=\mathbf{1}\left[\max_{i=17,\ldots,20}p_i\ge0.5\right].
 $$
 
 The union of four threshold events contains each individual event. Thus the rule cannot miss a crossing caught by just the final step, and can admit more false activations. If the four individual false-crossing rates under a defined noise condition are $q_i$, then $\max_i q_i\le P(g=1\mid\text{noise})\le\min(1,\sum_i q_i)$ by inclusion and the union bound. Overlapping speech windows make independence implausible. No estimated $q_i$ is assumed.
 
 On detector failure a $-52$ dBFS RMS threshold allows processing to continue. Energy alone can pass room noise. The learned gate provides temporal evidence for deciding whether to spend a Whisper pass. The segmenter retains up to 400 ms of lead-in, normally closes after 500 ms of quiet and seeks a low-energy boundary near 12 seconds of continuous input. A timing discontinuity over 25 ms flushes pending speech. Live previews at 3.2-second increments require repeated decoding. [AUDIO.md](AUDIO.md) describes the fallback and tests.
 
-Pitch comes from a separate normalized autocorrelation. For centered samples, lag $\ell$ and overlapping vectors $u=(x_0,\ldots,x_{N-\ell-1})$, $v=(x_\ell,\ldots,x_{N-1})$, the statistic is $r_\ell=u^\top v/(\|u\|\|v\|)$ when both norms are positive. Cauchy–Schwarz gives $|r_\ell|\le1$. A common nonzero gain cancels, though a changed level can affect the preceding gate or cause clipping. The code interpolates a sufficiently strong local maximum within 65–500 Hz. Harmonics and musical tones can satisfy that test. Neither the activity gate nor periodicity identifies a speaker.
+Pitch comes from a separate normalized autocorrelation. For centered samples, lag $\ell$ and overlapping vectors $u=(x_0,\ldots,x_{N-\ell-1})$, $v=(x_\ell,\ldots,x_{N-1})$, the statistic is $r_\ell=u^\top v/(\lVert u\rVert\lVert v\rVert)$ when both norms are positive. Cauchy–Schwarz gives $|r_\ell|\le1$. A common nonzero gain cancels, though a changed level can affect the preceding gate or cause clipping. The code interpolates a sufficiently strong local maximum within 65–500 Hz. Harmonics and musical tones can satisfy that test. Neither the activity gate nor periodicity identifies a speaker.
 
 ### 4.2. Whisper Base multilingual
 
@@ -176,12 +176,12 @@ For each frame of the bundled encoder, the app obtains 5,049 token log probabili
 
 ### 5.2. A bound on decoder weight error
 
-For a nonzero output row $w$, set $M=\max_j|w_j|$, $a=127/M$ and $q_j=\operatorname{round}(a w_j)$. The converter stores signed bytes $q_j$ and the row multiplier $a$. For a zero row it uses multiplier one. Biases and normalization parameters retain floating-point values.
+For a nonzero output row $w$, set $M=\max_j|w_j|$, $a=127/M$ and $q_j=\mathrm{round}(a w_j)$. The converter stores signed bytes $q_j$ and the row multiplier $a$. For a zero row it uses multiplier one. Biases and normalization parameters retain floating-point values.
 
 **Proposition 3 (one linear row).** With exact scaling and rounding to nearest, $|\hat w_j-w_j|\le M/254$ for $\hat w_j=q_j/a$. For an unchanged input $x$,
 
 $$
-|(\hat w-w)^\top x|\le (M/254)\|x\|_1 .
+|(\hat w-w)^\top x|\le (M/254)\lVert x\rVert_1 .
 $$
 
 **Proof.** The largest scaled magnitude is 127, so the quantized range suffices. Rounding introduces at most half a unit. Dividing by $a$ gives the first bound. Multiplying by $|x_j|$ and summing by the triangle inequality gives the second. A zero row is exact. $\square$
@@ -247,7 +247,7 @@ For a given measurement schema and label, let $p$ denote the number of features 
 
 $$
 d(x,z)^2=\frac1p\sum_{j=1}^p
-\frac{(x_j-z_j)^2}{\max\{\sigma_j^2,(10^{-8}\max(1,|\mu_j|))^2\}} .
+\frac{(x_j-z_j)^2}{\max\lbrace \sigma_j^2,(10^{-8}\max(1,|\mu_j|))^2\rbrace} .
 $$
 
 Fixed positive denominators turn $d$ into Euclidean distance after invertible diagonal scaling. Hence it is a metric. If a feature changes units by $x'_j=ax_j+b$ with $a\ne0$ and neither floor is active, its squared difference and variance both scale by $a^2$. Its contribution is invariant. The floor deliberately breaks that property near a constant feature so a new departure from a constant can be detected. Correlated features can still count similar evidence more than once.
@@ -365,7 +365,7 @@ The [historical project experiments](PERFORMANCE.md) compared width-four CTC sea
 | 1,081 prealigned LRS3 clips | 7,955 | 2,478 | 2,106 | 4.68 percentage points |
 | 154 complete CREMA-D videos | 858 | 153 | 107 | 5.36 percentage points |
 
-On prealigned inputs, $(2478-2106)/7955=0.04676$ approximately, while the relative error reduction is $372/2478\approx15.0\%$. The first calculation divides by words, the second by previous errors. The project reports a paired bootstrap interval of 3.81 to 5.56 percentage points over clips for the former difference. On complete videos it reports 3.23 to 7.99 points over speakers. The historical comparison also reports 133 prealigned clips that worsened and three complete videos with no joint caption.
+On prealigned inputs, $(2478-2106)/7955=0.04676$ approximately, while the relative error reduction is $372/2478\approx15.0$%. The first calculation divides by words, the second by previous errors. The project reports a paired bootstrap interval of 3.81 to 5.56 percentage points over clips for the former difference. On complete videos it reports 3.23 to 7.99 points over speakers. The historical comparison also reports 133 prealigned clips that worsened and three complete videos with no joint caption.
 
 These evaluations support the combined decoding configuration on the recorded samples. They do not isolate the effect of adding attention while keeping beam width fixed. The prealigned test bypasses face acquisition and quality rejection. The full videos contain short repeated acted prompts. The [accuracy and testing paper](05-Accuracy-and-Testing.md) and [benchmark guide](BENCHMARK.md) describe stronger controls and independent evaluation.
 
