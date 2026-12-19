@@ -2,11 +2,36 @@
 
 **Lie2Me v0.1.2 | Ubuntu, Windows x64 and Apple M-series Macs**
 
-Start with a short round using your own camera or microphone. You can watch how speaking, turning your head or moving a hand changes the live readings. The optional Practice lab lets you play a scripted true-or-false game and see how often your past examples resemble one another.
+Choose a first round. [Follow the sample recording](#try-the-missing-keys) without recording yourself, [play live](#1-play-a-one-minute-round) with a camera or microphone, or [play a scripted game](#6-play-the-scripted-comparison-game) with a willing partner.
 
 **Read the label above the dial before reading the number.** The dial can rank a change from your starting position or a resemblance to examples you marked earlier. Neither reading gives the chance that someone is lying. Use the game with a willing participant who knows what you will measure and save. Avoid using it to judge someone's credibility, character or state of mind.
 
 [First round](#1-play-a-one-minute-round) · [Setup](#2-open-the-app-and-prepare-the-models) · [Processor](#3-choose-a-processor) · [Inputs](#4-choose-what-to-analyze) · [Live readings](#5-read-the-session-cards) · [Practice game](#6-play-the-scripted-comparison-game) · [Summary](#7-finish-and-review-the-session) · [Exports](#8-save-and-protect-your-results) · [Troubleshooting](#9-troubleshoot-a-session)
+
+## Try The missing keys
+
+Start with this 42-second story if you prefer to leave the camera and microphone off. The screenshots show the actual Ubuntu v0.1.2 desktop in dark and light mode. The audio comes from a synthetic voice reading an original script, generated with FFmpeg’s Flite filter and the SLT voice. The pitch and pace change for four lines in the middle.
+
+1. [Save The missing keys.wav](https://raw.githubusercontent.com/LeEz1219/Lie2Me/main/docs/demo/The%20missing%20keys.wav) to your computer. If the browser plays it, use its download menu. You can also find the file in `docs/demo/` in the repository.
+2. Open **Model setup**. Install **Audio to English** if needed and check that its switch is on. Leave personal comparison off for this round.
+3. Return to **Session** and click **Open file**. Select the WAV. Leave **Audio** and **Audio is English** checked. Verify that **Lie Meter** is on, then click **Start session**. The app analyzes file audio silently. To hear the original, play the WAV in your usual audio player.
+
+![Standby screen with The missing keys.wav selected, Audio is English checked and Start session at the upper right.](docs/screenshots/open-file.png)
+
+*Before playback, the clock reads zero. Video is unavailable because the WAV contains only sound. The illustration in standby will give way to the measured audio waveform.*
+
+### Watch the same sentence change
+
+| When | Where to look | What to notice |
+| --- | --- | --- |
+| Start | **English captions** | The first sentence is “I put my keys on the kitchen table.” The meter needs usable speech to establish a baseline. |
+| Around 16 seconds | **Audio** and **Lie Meter** | The same sentence returns in a higher voice. Watch the pitch in Hz and the cue beside the dial. |
+| Around 23 seconds | **Baseline change** | In this run the only calibrated cue was voice pitch. The current change ranked above the 50 baseline samples. |
+| Around 26 seconds | **English captions** | The voice returns to the original range. The same words appear again. The pitch estimate and dial may take time to settle. |
+
+![Live audio at 23 seconds. The meter shows 100th percentile for voice pitch, with one calibrated cue and 50 baseline samples.](docs/screenshots/live-captions.png)
+
+**What does 100th percentile mean here?** The voice was deliberately changed. The script makes no claim about the speaker’s honesty. A high reading can result from delivery alone. If yours differs, first check whether the meter has finished calibrating and whether it lists the same cue. The [session summary](#7-finish-and-review-the-session) shows one reason to check the captions against the [original script](docs/demo/transcript.txt).
 
 ## 1. Play a one-minute round
 
@@ -19,6 +44,10 @@ If this is a fresh installation, [prepare the models](#2-open-the-app-and-prepar
 5. Repeat the sentence. Then change one thing at a time. Turn your head slightly, raise a hand, or repeat the sentence with a higher pitch. Return to your starting position between changes. Watch **Most changed** and the **Movement** bars.
 6. Click **Add note** in the **Event log**, type “Raised left hand” and submit it. Say the original sentence again while sitting still. Compare the dial with your earlier reading.
 7. Click **End session** and wait for **Session summary**. Check how much time your face, mouth and wrists were visible. To keep the results, click **Export report** before choosing **New session**.
+
+![Camera and microphone standby screen with a face illustration, input selectors and Start session.](docs/screenshots/camera-standby.png)
+
+*The green face is the standby illustration. Choose the camera and microphone below it. The live picture begins when you start the session.*
 
 Try making the dial move while saying something true. Then keep a steady delivery while saying something obviously imaginary. The useful question is which visible movement or voice change accompanied the reading. The answer may be as simple as a glance away from the camera.
 
@@ -50,6 +79,10 @@ Allow camera or microphone access when you plan to use those inputs. You can beg
 | **Audio to English** | Speech detection and English transcription or translation from sound | Enable for spoken audio captions. Audio levels and pitch can still be measured with transcription off. |
 | **English lip reading** | A separate English caption track using the image alone | Use only for non-commercial research under the [model terms](MODELS.md). It can use its own face detector when tracking is off. This detector does not fill the movement or expression cards. |
 
+![Model setup showing installed tracking, FMAE, audio and visual speech groups with switches and Reinstall buttons.](docs/screenshots/model-setup.png)
+
+*This installation has all four groups. On a new installation, look for **Install** where this example shows **Reinstall**. Only the audio group is needed for the sample story.*
+
 A fresh FMAE download can transfer about 3.64 GB. Allow about 5 GB of free space while the app prepares the 1.21 GB inference file. You can begin with tracking and MobileFaceNet.
 
 **Maintenance.** **Check for updates** contacts model publishers. **Update** applies an available compatible version. **Repair** restores a damaged or incomplete installation. **Reinstall** prepares the current version again. Use **View progress** from Session or **Cancel** in Model setup if needed. Wait for verification and activation before starting a session. Model changes and processor selection are locked while a session or model task is active.
@@ -61,6 +94,10 @@ Leave **Automatic** selected for your first run. Later, compare settings on the 
 1. Click the chip button beside the appearance icon in the top bar. Initially it reads **GPU · Auto**. Later it shows your saved choice.
 2. In **Graphics processor**, read the device names under each option. A dimmed class is unavailable. Choose a class or **CPU only**.
 3. Click **Save**. The setting applies to the next session and stays with this profile. **Cancel** keeps the previous setting.
+
+![Graphics processor dialog with Discrete GPU selected, Intel Iris Xe and NVIDIA RTX 3050 listed, and Save at the bottom right.](docs/screenshots/graphics-processor.png)
+
+*Here Discrete GPU is selected in the dialog. The button behind it still says GPU · Auto until Save is clicked. Your device names will depend on your computer.*
 
 | Choice | FMAE expression analysis | Audio transcription |
 | --- | --- | --- |
@@ -166,6 +203,10 @@ Choose **Add note**, enter a short description of up to 300 characters and click
 
 You need one willing participant, a consistent recording setup and a set of harmless prompts with known answers. This is optional. Skip this section if you only want captions, movement or the baseline dial.
 
+![Practice lab before any examples have been saved, with the enable checkbox and reference coverage table.](docs/screenshots/practice-lab.png)
+
+*An empty profile starts with zero labeled windows. A dash under BA means there is no balanced accuracy estimate yet. The button for labeling a window becomes available during an eligible session.*
+
 ### Prepare a round
 
 1. Pick a simple game. For example, privately show the participant a colored card. Ask them to describe it in a full sentence. On some turns they describe the actual card, and on others they deliberately describe a different card. Keep the card outside the camera view. Use varied prompts and mix the order.
@@ -232,6 +273,12 @@ If the scripted comparison is unavailable, the meter can continue to show baseli
 | **Final practice match** | Counts for the last eight seconds of the first pass, when those measurements are usable. The live dial disappears from the summary. |
 
 For example, 90% face coverage and 30% mouth coverage can occur when a hand obscures the mouth. Face movement may still be useful, while a missing lip caption tells you little about what was said.
+
+### Read the sample summary
+
+![The session summary in light mode shows 73 percent sound activity, no video frame measurements and the final captions.](docs/screenshots/session-summary.png)
+
+In the sample run, **73% sound activity** describes time above the audio threshold. The blank frame fields are expected for a WAV file. At about 29 seconds the caption reads “code pocket.” The [script](docs/demo/transcript.txt) says “coat pocket.” One similar-sounding word changed the meaning. Listen to the source before quoting it. Your transcription may differ.
 
 ## 8. Save and protect your results
 

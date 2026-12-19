@@ -1,14 +1,39 @@
-# Lie2Me v0.1.2 · desktop development build
+<p align="center"><img src="ui/lie2me.svg" alt="" width="74" height="74"></p>
+
+<h1 align="center">Lie2Me</h1>
+
+<p align="center"><strong>Say the same sentence twice. What changed?</strong></p>
+
+<p align="center"><a href="https://github.com/LeEz1219/Lie2Me/releases/tag/v0.1.2">v0.1.2 preview</a> · <a href="04-User-Guide.md">Illustrated guide</a> · <a href="https://github.com/LeEz1219/Lie2Me/wiki">Wiki</a> · <a href="06-Build-and-Compile-Guide.md">Build from source</a></p>
+
+Lie2Me is a desktop game for exploring how you speak and move. Give a scripted answer, repeat it with a different delivery, and watch the pitch, expression and posture readings alongside the captions. Processing stays on your computer.
+
+![Lie2Me v0.1.2 running on Ubuntu. The audio waveform, English captions and a voice pitch change are visible at 23 seconds.](docs/screenshots/live-captions.png)
+
+*At 23 seconds in [The missing keys](04-User-Guide.md#try-the-missing-keys), a synthetic voice is speaking at a higher pitch. The dial reaches the 100th percentile against this session’s baseline. A pitch change alone can do that. The meter cannot tell whether someone is lying.*
+
+## Try it in 42 seconds
+
+1. [Download the sample WAV](https://raw.githubusercontent.com/LeEz1219/Lie2Me/main/docs/demo/The%20missing%20keys.wav). No camera, microphone or personal recording is needed.
+2. Open **Model setup** and install **Audio to English**. In **Session**, click **Open file**, choose the WAV, select **Audio is English** and click **Start session**.
+3. Watch for the line about the kitchen table. The voice repeats it at a higher pitch, then returns to its original range. When the session ends, compare the final captions with the [original script](docs/demo/transcript.txt).
+
+Want to play with a friend? Take turns describing a hidden card, sometimes accurately and sometimes with a made-up answer. Use the [Practice lab walkthrough](04-User-Guide.md#6-play-the-scripted-comparison-game) to label each round. Get everyone’s consent first.
+
+| Prepare a live round | Review a finished session |
+| --- | --- |
+| [![Camera and microphone controls in standby](docs/screenshots/camera-standby.png)](04-User-Guide.md#4-choose-what-to-analyze) | [![The final captions and sound activity in light mode](docs/screenshots/session-summary.png)](04-User-Guide.md#7-finish-and-review-the-session) |
+| Pick your inputs and switch the overlay on or off. | Read the final captions, review coverage and export the report. |
 
 ## Open Lie2Me
 
-Lie2Me is a C++20 desktop app for exploring movement, facial expressions, captions and an experimental change meter. The meter cannot establish whether someone is telling the truth. Use recordings with informed consent. Inference runs on your computer.
+| Platform | Start here |
+| --- | --- |
+| **Windows x64** | [Download the Windows ZIP](https://github.com/LeEz1219/Lie2Me/releases/download/v0.1.2/Lie2Me-v0.1.2-windows-x64.zip). Extract the whole folder and open `bin\Lie2Me.exe`. **Unsigned, untested prerelease.** |
+| **Ubuntu 26.04 amd64** | [Install dependencies](06-Build-and-Compile-Guide.md#ubuntu), run `./setup.sh --without-lips` in the checkout, then `./run.sh`. |
+| **Mac with Apple silicon** | Follow the [M-series build guide](06-Build-and-Compile-Guide.md#macos), then open `build/macos/stage/Lie2Me.app`. |
 
-**Starting from GitHub?** The repository contains source, dependency notices, the Ubuntu runtime libraries and a [pinned model catalog](models.tsv). Download model files separately. On Ubuntu 26.04 amd64, install the prerequisites below, run `./setup.sh --without-lips` and open `./run.sh`. Windows x64 and Apple M-series Macs use [native builds](#windows-and-apple-m-series-builds). Open **Model setup** to install any missing models. English lip reading uses [weights restricted to non-commercial research](https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx).
-
-An already configured installation can run offline. Reopen the app from your installation's launcher or executable after an upgrade.
-
-The [benchmark report from the earlier development builds](PERFORMANCE.md) covers visual-only decoding, full videos, processing time and memory.
+The source and Windows ZIP include the [model catalog](models.tsv). Download the weights you want once, then work offline. English lip reading is [restricted to non-commercial research](MODELS.md). All screenshots here come from the Ubuntu desktop running v0.1.2.
 
 ## Guides
 
@@ -24,6 +49,8 @@ Start with the **[one-minute round](04-User-Guide.md#1-play-a-one-minute-round)*
 | [06 · Build and compile guide](06-Build-and-Compile-Guide.md) | Download, build, verify and debug the desktop on Ubuntu, Windows and Apple silicon. |
 
 ## Choose a graphics processor
+
+![Graphics processor dialog on Ubuntu with an Intel Iris Xe and NVIDIA RTX 3050. Discrete GPU is selected before saving.](docs/screenshots/graphics-processor.png)
 
 Before starting a session, click **GPU · Auto** in the top bar next to the appearance button. Select a mode and click **Save**. The button shows the saved preference for this profile. You can change it between sessions without restarting. Wait for any model update to finish first.
 
@@ -133,7 +160,7 @@ The source verifier uses CTest, checks the selected models and runs a synthetic 
 
 ### Windows and Apple M-series builds
 
-The native ports use Qt 6 WebEngine with the same local UI, analysis code, model catalogue and reports as Ubuntu. The Windows build targets x64. The macOS build targets arm64 on M-series hardware only. These are development ports. In v0.1.1 the arm64 macOS cloud build passed all nine suites and launched its staged app with synthetic input. The Windows x64 build compiled and linked. Its CPU expression checks passed, but the model reinstall test exceeded its time budget. Windows packaging and launch have not been validated end to end. The cloud runs did not exercise physical camera and microphone capture or a Windows discrete GPU. The v0.1.2 version change has not had a new test run.
+The native ports use Qt 6 WebEngine with the same local UI, analysis code, model catalogue and reports as Ubuntu. The Windows build targets x64. The macOS build targets arm64 on M-series hardware only. These are development ports. In v0.1.1 the arm64 macOS cloud build passed all nine suites and launched its staged app with synthetic input. The Windows x64 build compiled and linked. Its CPU expression checks passed, but the model reinstall test exceeded its time budget. Windows packaging and launch have not been validated end to end. The cloud runs did not exercise physical camera and microphone capture or a Windows discrete GPU. The v0.1.2 Windows ZIP was built without running the test suites. See [the native build evidence](05-Accuracy-and-Testing.md#native-build-evidence).
 
 Install a native 64-bit Python 3.10 or newer, CMake, Ninja and a matching desktop Qt 6.7+ kit including **WebEngine**, **WebChannel** and **SVG**. The [native build helper](packaging/build-native.py) uses Python only at build time. It prepares [pinned inference libraries](packaging/INFERENCE.md), runs CTest, stages the app and optionally runs a hidden file-only desktop test. Use the path to the Qt kit containing `bin` and `lib`. The commands below work from a fresh checkout. Use **Model setup** after launch. To exercise all nine native test suites with the pinned models and run the installed desktop smoke test, first prepare the model files as described below.
 
