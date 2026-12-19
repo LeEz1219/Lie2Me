@@ -8,7 +8,9 @@
 #include "vision.hpp"
 #include "settings.hpp"
 #include <array>
+#include <cstdlib>
 #include <openssl/evp.h>
+#include <string_view>
 
 namespace sl {
 namespace {
@@ -368,9 +370,13 @@ struct ModelManager::Impl {
             auto out = stage.path / path;
             fs::create_directories(out.parent_path());
             progress(int(85 * done / total), "Preparing model files…");
+            const auto started = now();
             if (!verified(bundled / path, a, stop).empty()) {
-                if (canTestBundle)
+                if (canTestBundle) {
+                    if (auto trace = std::getenv("LIE2ME_MODEL_DIAGNOSTICS"); trace && std::string_view(trace) == "1")
+                        std::cerr << "FMAE bundled weights verified in " << str(now() - started) << "s\n";
                     continue;
+                }
                 fs::copy_file(bundled / path, out);
             } else {
                 fromBundle = false;

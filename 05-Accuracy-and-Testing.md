@@ -48,7 +48,11 @@ The following checks used the existing **v0.1.1 Ubuntu 26.04.1 build**. They est
 
 These results cover v0.1.1 during preparation of v0.1.2. Both cloud environments used the complete set of 15 files. On Apple silicon all nine suites passed and the staged application completed its synthetic video launch check. The Metal device was virtual. On Windows x64 compilation and linking completed. The first full Windows run hit a 120-second expression test limit. On a second host the expression suite took 317.85 seconds and passed its reference comparisons. All four preferences resolved to an AMD EPYC CPU. A separate test stopped at the 30-second deadline for an asynchronous model operation. Windows FFmpeg lacked the optional speech synthesis filter, so the synthesized phrase recognition check was skipped.
 
-These are results from different runs. They do not establish a clean Windows test run or validate a physical Windows GPU. The subsequent model-test timeout adjustment and the v0.1.2 package have no completed Windows test run. The [build guide](06-Build-and-Compile-Guide.md) describes how to reproduce the checks.
+**Windows source build after the fix.** A Windows Server 2022 x64 runner with MSVC 19.44 and Qt 6.10.2 verified all 15 model files. All nine CTest suites passed in 95.98 seconds with no reported skips. The expression suite ran all eight reference comparisons on the AVX2 CPU backend in 52.83 seconds. The model suite took 28.83 seconds. The earlier runner used a different CPU, so the timings do not isolate the effect of AVX2.
+
+The installed desktop passed all 25 UI checks with a three-second generated video. Both speech modes passed the [keyword checks](tests/test_audio.cpp) on the fixed synthetic clip. English mode transcribed “jump” for “jumps.” This test checks that speech recognition works and does not measure word error rate.
+
+The existing v0.1.2 ZIP predates these changes. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
 
 ## 2. What to measure for each function
 

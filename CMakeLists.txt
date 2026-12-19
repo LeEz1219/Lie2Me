@@ -21,8 +21,8 @@ elseif(WIN32)
     message(FATAL_ERROR "Use a 64-bit x86 MSVC toolchain for the Windows inference binaries.")
   endif()
   enable_language(RC)
-  # vcpkg inspects DLLs after each link. The app also stages inference
-  # DLLs in the same directory, so a parallel scan can hit a locked file.
+  # vcpkg's app-local scans can copy the same media DLL after several links.
+  # Serialize those steps, leaving source compilation parallel.
   if(CMAKE_GENERATOR MATCHES "Ninja")
     set_property(GLOBAL APPEND PROPERTY JOB_POOLS lie2me_link=1)
     set(CMAKE_JOB_POOL_LINK lie2me_link)
@@ -156,6 +156,7 @@ if(BUILD_TESTING)
     add_test(NAME ${test} COMMAND test_${test} ${${test}_args})
     set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 120)
   endforeach()
+  set_tests_properties(models PROPERTIES ENVIRONMENT "LIE2ME_MODEL_DIAGNOSTICS=1")
   if(WIN32)
     # With no Vulkan device, the portable CPU backend processes both reference
     # tensors for each of four preferences, then runs the asynchronous checks.

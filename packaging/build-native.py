@@ -2,34 +2,71 @@
 """Build, test and stage the desktop with the target OS's native tools."""
 
 import argparse
+import csv
 import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(*args, **kwargs):
+def run(title, *args, cwd=ROOT, **kwargs):
+    actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    print(("::group::" if actions else "== ") + title, flush=True)
     print("+", *args, flush=True)
-    subprocess.run(args, cwd=ROOT, check=True, **kwargs)
+    started = time.monotonic()
+    try:
+        subprocess.run(args, cwd=cwd, check=True, **kwargs)
+    finally:
+        print(f"{title} elapsed {time.monotonic() - started:.1f}s", flush=True)
+        if actions:
+            print("::endgroup::", flush=True)
+
+
+def missing_smoke_models():
+    # The video check requires both systems to be ready in the installed
+    # app. native.cmake stages regular files from the checkout only.
+    with (ROOT / "models.tsv").open(encoding="utf-8", newline="") as catalog:
+        for group, name, size, *_ in csv.reader(catalog, delimiter="\t"):
+            if group in ("vision", "expression"):
+                path = ROOT / "models" / name
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != int(size):
+                    yield name
 
 
 def smoke(executable, ffmpeg):
     # Test the installed executable with its own UI, helpers and model files.
     # Don't let a source checkout or an active user profile mask staging bugs.
     env = os.environ.copy()
-    for key in ("LIE2ME_ROOT", "LIE2ME_MODELS", "QT_PLUGIN_PATH", "QTWEBENGINEPROCESS_PATH"):
+    for key in ("LIE2ME_ROOT", "LIE2ME_MODELS", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH",
+                "QTWEBENGINEPROCESS_PATH", "QTWEBENGINE_RESOURCES_PATH", "QTWEBENGINE_LOCALES_PATH"):
         env.pop(key, None)
+    if platform.system() == "Windows":
+        # A Qt or SDK bin directory on PATH can hide an incomplete package.
+        windows = Path(os.environ["SYSTEMROOT"])
+        env["PATH"] = os.pathsep.join(map(str, (executable.parent, windows / "System32", windows)))
     with tempfile.TemporaryDirectory() as folder:
-        env["LIE2ME_HOME"] = str(Path(folder) / "profile")
+        profile = Path(folder) / "profile"
+        env["LIE2ME_HOME"] = str(profile)
+        env["LIE2ME_SMOKE_REPORT"] = "1"
         clip = Path(folder) / "Test clip.mkv"
-        run(ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-            "testsrc2=size=320x240:rate=25:duration=3", "-c:v", "ffv1", clip)
-        subprocess.run([executable, "--ui-smoke", clip], cwd=folder, env=env, timeout=180, check=True)
+        run("Generate test video", ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=320x240:rate=25:duration=3", "-c:v", "ffv1", clip,
+            cwd=folder, env=env, timeout=60)
+        try:
+            run("Launch staged desktop", executable, "--ui-smoke", clip, cwd=folder, env=env, timeout=180,
+                stderr=subprocess.STDOUT)
+        finally:
+            report = profile / "smoke.json"
+            if report.is_file():
+                print("Desktop checks", report.read_text(encoding="utf-8"), flush=True)
+            else:
+                print("The desktop did not report its final UI state.", flush=True)
 
 
 def main():
@@ -45,6 +82,12 @@ def main():
     system = platform.system()
     if system not in ("Darwin", "Windows"):
         parser.error("On Ubuntu use ./build.sh and ./verify.sh --desktop.")
+    if args.smoke:
+        missing = list(missing_smoke_models())
+        if missing:
+            parser.error("--smoke needs baseline files in the checkout's models directory. "
+                         "Run packaging/collect-models.py after setup. Missing or invalid files include "
+                         + ", ".join(missing))
     work = ROOT / "build" / ("macos" if system == "Darwin" else "windows")
     stage = work / "stage"
     settings = ["-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON"]
@@ -72,18 +115,19 @@ def main():
         exe = stage / "Lie2Me.app/Contents/MacOS/Lie2Me"
         ffmpeg = exe.with_name("ffmpeg")
     if not args.skip_bootstrap:
-        run(sys.executable, ROOT / "packaging/bootstrap-inference.py")
+        run("Prepare inference libraries", sys.executable, ROOT / "packaging/bootstrap-inference.py")
     original = os.environ["PATH"]
     os.environ["PATH"] = os.pathsep.join([str(t) for t in tools] + [original])
     settings.append("-DCMAKE_PREFIX_PATH=" + ";".join(p.as_posix() for p in prefixes))
-    run("cmake", "-S", ROOT, "-B", work, "-G", "Ninja", *settings)
-    run("cmake", "--build", work, "--parallel", os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4"))
-    run("ctest", "--test-dir", work, "--output-on-failure", "--no-tests=error")
+    run("Configure dependencies and project", "cmake", "-S", ROOT, "-B", work, "-G", "Ninja", *settings)
+    run("Compile and link", "cmake", "--build", work, "--parallel", os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4"))
+    run("Run native tests", "ctest", "--test-dir", work, "--output-on-failure", "--no-tests=error",
+        "--output-junit", work / "ctest.xml")
     # Never let files left by a previous deployment mask a missing dependency.
     # Keep the last working build until the new staging and smoke checks pass.
     with tempfile.TemporaryDirectory(dir=work) as folder:
         new = Path(folder) / "stage"
-        run("cmake", "--install", work, "--prefix", new)
+        run("Stage application", "cmake", "--install", work, "--prefix", new)
         os.environ["PATH"] = original
         if args.smoke:
             smoke(new / exe.relative_to(stage), new / ffmpeg.relative_to(stage))

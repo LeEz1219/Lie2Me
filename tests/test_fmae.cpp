@@ -15,12 +15,21 @@ using namespace sl;
 namespace fs = std::filesystem;
 
 namespace {
+using Clock = std::chrono::steady_clock;
+
+auto elapsedMs(Clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+}
+
 void reference(const fs::path& path, Processor preference) {
+    std::cout << "FMAE loading preference=" << processorName(preference) << std::endl;
+    const auto start = Clock::now();
     fmae::Model model(path, preference);
     const auto device = model.device();
+    std::cout << "FMAE actual=" << processorName(device.processor) << " device=" << device.name
+              << " load_ms=" << elapsedMs(start) << std::endl;
     assert(device.processor == Processor::Cpu || preference == Processor::Auto || device.processor == preference);
     assert((device.type == "CPU") == (device.processor == Processor::Cpu));
-    std::cout << processorName(preference) << " -> " << device.type << " " << device.name << std::endl;
     assert((device.type == "GPU" || device.type == "CPU") && !device.name.empty());
     if (const char* cpu = std::getenv("LIE2ME_FMAE_CPU"); cpu && std::string_view(cpu) == "1")
         assert(device.type == "CPU");
@@ -30,38 +39,52 @@ void reference(const fs::path& path, Processor preference) {
     assert(rejected);
     // Independent FP32 OpenBLAS implementation reading the RAF-DB checkpoint.
     // Allow for differences in Vulkan matrix operations and reductions.
-    auto compare = [&](const fmae::Logits& actual, const fmae::Logits& expected) {
+    std::vector<float> pixels(fmae::inputSize);
+    auto compare = [&](std::string_view input, const fmae::Logits& expected) {
+        const auto started = Clock::now();
+        const auto actual = model.predict(pixels);
+        std::cout << "FMAE input=" << input << " predict_ms=" << elapsedMs(started) << std::endl;
         const float tolerance = device.type == "GPU" ? .02f : .001f;
         for (size_t i = 0; i < actual.size(); ++i)
             assert(std::abs(actual[i] - expected[i]) < tolerance);
     };
-    std::vector<float> pixels(fmae::inputSize);
-    compare(model.predict(pixels), {-.419090f,-1.881297f,-.790565f,.895158f,-.156708f,-1.089603f,.502840f});
+    compare("zero", {-.419090f,-1.881297f,-.790565f,.895158f,-.156708f,-1.089603f,.502840f});
     for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = float(std::sin(double(i) * .001));
-    compare(model.predict(pixels), {-.265253f,-.813856f,-.754621f,1.247154f,-.604984f,-1.283044f,.198563f});
+    compare("sine", {-.265253f,-.813856f,-.754621f,1.247154f,-.604984f,-1.283044f,.198563f});
 }
 
 void realtime(const fs::path& root) {
+    std::cout << "FMAE loading asynchronous classifier" << std::endl;
+    const auto start = Clock::now();
     ExpressionModel classifier(root / "expression.onnx");
-    classifier.useFmae(root / "fmae-rafdb.bin", true);
+    const auto device = classifier.useFmae(root / "fmae-rafdb.bin", true);
+    std::cout << "FMAE async actual=" << processorName(device.processor) << " device=" << device.name
+              << " setup_and_warmup_ms=" << elapsedMs(start) << std::endl;
     Frame frame{256, 256, std::vector<uint8_t>(256 * 256 * 3, 112), 0., .04};
     ExpressionModel::Anchors points{{{88, 101}, {168, 101}, {128, 141}, {96, 181}, {160, 181}}};
-    assert(!classifier.process(frame, points));
+    auto checkDelivery = [&](int track) {
+        assert(!classifier.process(frame, points));
+        std::optional<ExpressionModel::Scores> scores;
+        const auto submitted = Clock::now();
+        constexpr auto timeout = std::chrono::seconds(120);
+        // Poll one crop without crossing the 120 ms media re-submission interval.
+        while (!scores && Clock::now() - submitted < timeout) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            frame.t += .000001;
+            scores = classifier.process(frame, points);
+        }
+        std::cout << "FMAE async track=" << track << " wait_ms=" << elapsedMs(submitted)
+                  << " timeout_s=" << timeout.count() << " delivered=" << bool(scores)
+                  << " using_fmae=" << classifier.usingFmae() << std::endl;
+        assert(classifier.usingFmae() && scores);
+        assert(std::abs(std::accumulate(scores->begin(), scores->end(), 0.) - 1.) < 1e-6);
+    };
+    // Reset a known result. Otherwise the first crop can still be running
+    // after reset and consume part of the next track's delivery deadline.
+    checkDelivery(1);
     classifier.reset();
-    // A result from the invalidated track cannot be returned on a new face.
     frame.t = .04;
-    assert(!classifier.process(frame, points));
-    std::optional<ExpressionModel::Scores> scores;
-    // Decouple media timestamps from wall time on slow CPU-only runners.
-    // Poll one crop without crossing the 120 ms re-submission interval.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
-    while (!scores && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        frame.t += .000001;
-        scores = classifier.process(frame, points);
-    }
-    assert(classifier.usingFmae() && scores);
-    assert(std::abs(std::accumulate(scores->begin(), scores->end(), 0.) - 1.) < 1e-6);
+    checkDelivery(2);
     frame.t += .5;
     assert(!classifier.process(frame, points));
     points.front().x = -1;
@@ -79,7 +102,10 @@ int main(int argc, char** argv) {
     }
     assert(!allowCuda(Processor::Cpu) && !allowCuda(Processor::Integrated));
     assert(allowCuda(Processor::Auto) && allowCuda(Processor::Discrete));
-    if (argc < 2) return 0;
+    if (argc < 2) {
+        std::cout << "FMAE routing policy only. Skipping inference without model fixtures.\n";
+        return 0;
+    }
     const fs::path root = argv[1];
     const auto weights = root / "fmae-rafdb.bin";
     assert(fs::file_size(weights) == fmae::weightBytes);

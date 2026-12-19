@@ -47,9 +47,10 @@ model directory and silero_vad_v6.onnx. It does not send audio to a service.
 
 The standalone test in tests/test_audio.cpp accepts the model directory as its
 first argument. It checks tone frequency, clipping, silence, gaps, draft and
-final boundaries, fallback and sample preservation. The inference checks use
-FFmpeg with the flite filter for synthetic English speech and exercise both
-decoder modes. The test reports the device used after decoding and checks
+final boundaries, fallback and sample preservation. The inference checks exercise
+both decoder modes with synthetic English speech. Qt builds decode a
+[fixed clip](tests/fixtures/README.md) with FFmpeg. The Ubuntu test generates
+the same phrase with the flite filter. The test reports the device used after decoding and checks
 the CPU override when set. A separate Spanish smoke test with synthetic speech identified
 Spanish correctly but translated “tiempo” as “time” in a weather sentence.
 Synthetic checks verify that inference runs. Measure word errors, translation

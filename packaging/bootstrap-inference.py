@@ -114,8 +114,16 @@ def install_ggml(system, prefix, work):
                "-DGGML_BUILD_TESTS=OFF", "-DGGML_BUILD_EXAMPLES=OFF"]
     if system == "Windows":
         # A loadable Vulkan backend lets the app start without a Vulkan driver.
-        options += ["-DGGML_VULKAN=ON", "-DGGML_BACKEND_DL=ON", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",
-                    "-DGGML_AVX=OFF", "-DGGML_AVX2=OFF", "-DGGML_BMI2=OFF", "-DGGML_SSE42=OFF"]
+        options += ["-DGGML_BACKEND_DL=ON", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL"]
+        # Keep the portable DLL. Build only ggml's AVX2 variant in a second
+        # tree so we don't compile every x86 backend or rebuild Vulkan.
+        cpu = work / "cpu"
+        subprocess.run(["cmake", "-S", source, "-B", cpu, "-G", "Ninja", *options,
+                        "-DGGML_CPU_ALL_VARIANTS=ON", "-DGGML_VULKAN=OFF"], check=True)
+        subprocess.run(["cmake", "--build", cpu, "--target", "ggml-cpu-haswell"], check=True)
+        shutil.copy2(cpu / "bin/ggml-cpu-haswell.dll", prefix / "bin")
+        options += ["-DGGML_VULKAN=ON", "-DGGML_AVX=OFF", "-DGGML_AVX2=OFF",
+                    "-DGGML_BMI2=OFF", "-DGGML_SSE42=OFF"]
     else:
         options += ["-DGGML_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON", "-DGGML_BACKEND_DL=OFF",
                     "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.5",
@@ -124,7 +132,7 @@ def install_ggml(system, prefix, work):
     subprocess.run(["cmake", "--build", out], check=True)
     subprocess.run(["cmake", "--install", out], check=True)
     if system == "Windows":
-        for name in ("ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-vulkan.dll"):
+        for name in ("ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "ggml-cpu-haswell.dll", "ggml-vulkan.dll"):
             if not (prefix / "bin" / name).is_file():
                 raise RuntimeError(f"Missing ggml runtime {name}")
     else:

@@ -92,20 +92,15 @@ void test_segmenter() {
 
 PCM fixture() {
 #ifdef LIE2ME_QT
+    // CTest runs in the source root. Windows FFmpeg ships without flite.
     QProcess ffmpeg;
-    ffmpeg.start(ffmpegPath(), {"-nostdin", "-v", "error", "-f", "lavfi", "-i",
-                 "flite=text='The quick brown fox jumps over the lazy dog':voice=slt",
-                 "-af", "apad=pad_dur=0.6", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"},
+    ffmpeg.start(ffmpegPath(), {"-nostdin", "-v", "error", "-xerror", "-i", "tests/fixtures/quick-brown-fox.flac",
+                 "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"},
                  QIODevice::ReadOnly);
     require(ffmpeg.waitForFinished(15000), "Failed to run FFmpeg");
-    auto error = ffmpeg.readAllStandardError();
-    if (ffmpeg.exitCode() && error.contains("No such filter") && error.contains("flite")) {
-        std::cout << "Synthetic speech check skipped. FFmpeg lacks the optional flite filter.\n";
-        return {};
-    }
     auto bytes = ffmpeg.readAllStandardOutput();
     require(ffmpeg.exitStatus() == QProcess::NormalExit && ffmpeg.exitCode() == 0 &&
-            !bytes.isEmpty() && bytes.size() % sizeof(int16_t) == 0, "Failed to synthesize test speech");
+            !bytes.isEmpty() && bytes.size() % sizeof(int16_t) == 0, "Failed to decode quick-brown-fox.flac");
     PCM pcm(bytes.size() / sizeof(int16_t));
     std::memcpy(pcm.data(), bytes.constData(), bytes.size());
 #else
@@ -129,7 +124,6 @@ void test_models(const std::filesystem::path& models) {
         require(m["speech"] == false && out.empty(), "Silero emitted a steady tone");
     }
     require(s.flush().empty(), "Tone tail");
-    // Exercise processor choice even on FFmpeg builds without speech synthesis.
     for (auto processor : {Processor::Cpu, Processor::Integrated}) {
         EnglishASR decoder(models, true, processor);
 #ifdef __APPLE__
@@ -138,9 +132,7 @@ void test_models(const std::filesystem::path& models) {
             require(!decoder.usingGpu(), "Whisper ignored the processor selection");
         require(decoder.transcribe({0, 1, PCM(16000), false}).empty(), "Silence caption");
     }
-    auto speech = fixture();
-    if (speech.empty()) return;
-    auto [m, chunks] = s.push({2., std::move(speech)});
+    auto [m, chunks] = s.push({2., fixture()});
     for (auto& c : s.flush()) chunks.push_back(c);
     require(m["speech"] == true && !chunks.empty() && !chunks.back().provisional, "No final speech");
     require(s.gate_error.empty(), "Silero runtime failure");

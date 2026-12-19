@@ -7,13 +7,26 @@
 using namespace sl;
 
 namespace {
-Json waitForJob(ModelManager &manager, double timeoutSeconds = 30) {
-    const auto deadline = now() + timeoutSeconds;
+// The cancellation test waits for the transfer to start. All other callers
+// wait for the job to finish. Bound both waits independently of CTest.
+Json waitForJob(ModelManager &manager, double timeoutSeconds = 30, const std::atomic_bool *downloading = nullptr) {
+    const auto started = now();
     for (;;) {
         auto state = manager.action("modelStatus");
-        if (!state.at("busy").get<bool>())
+        const bool busy = state.at("busy").get<bool>();
+        if (downloading ? busy && downloading->load() : !busy)
             return state;
-        assert(now() < deadline);
+        const auto elapsed = now() - started;
+        if (!busy || elapsed >= timeoutSeconds) {
+            const auto &job = state.at("job");
+            const auto id = getstr(job, "id");
+            std::cerr << (busy ? "Model job timed out" : "Job ended before download started")
+                      << " id=" << (id.empty() ? "all" : id) << " action=" << getstr(job, "action")
+                      << " elapsed=" << str(elapsed) << "s limit=" << timeoutSeconds << "s"
+                      << " progress=" << job.at("progress") << "% phase="
+                      << (busy ? getstr(job, "message") : "finished") << std::endl;
+            throw runtime_error("Model job did not reach the expected state.");
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
@@ -261,7 +274,10 @@ void testLegacyVision(const fs::path &models, const fs::path &profile) {
 #ifdef _WIN32
     std::error_code ec;
     fs::create_directory_symlink(other, pack, ec);
-    if (ec.value() == 1314) return; // Symlinks may require Windows Developer Mode.
+    if (ec.value() == 1314) {
+        std::cout << "Vision symlink check skipped. Windows denied symlink creation.\n";
+        return;
+    }
     assert(!ec);
 #else
     fs::create_directory_symlink(other, pack);
@@ -304,8 +320,10 @@ void testExpressionDownload(const fs::path &models, const fs::path &tmp) {
     const auto &key = catalog::expressionWeights;
     const auto expected = catalog::files("expression", Json::object()).at(key);
     // Real install requires enough space for both the training and inference files.
-    if (fs::space(tmp).available < fmae::sourceBytes + expected.bytes + 4194304)
+    if (fs::space(tmp).available < fmae::sourceBytes + expected.bytes + 4194304) {
+        std::cout << "Expression download checks skipped. Insufficient disk space.\n";
         return;
+    }
     for (const auto &[name, _] : catalog::files("vision", Json::object()))
         fs::copy_file(models / name, app / name);
     write_private(app / key, "damaged");
@@ -399,8 +417,7 @@ void testDownload(const fs::path &models, const fs::path &tmp) {
     downloading = false;
     mode = block;
     start(m, "vision", "repair");
-    while (!downloading)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    waitForJob(m, 30, &downloading);
     rejected([&] { Options opts; m.configure(opts); });
     rejected([&] { start(m, "", "check"); });
     m.action("modelCancel");
@@ -430,6 +447,9 @@ int main(int argc, char **argv) {
     testCatalog();
     testExpressionCatalog();
     const auto inventoryState = inventory(bundled);
+    for (const auto &[id, present] : inventoryState.items())
+        if (!present.get<bool>())
+            std::cout << "Model checks requiring " << id << " skipped. Missing assets.\n";
     if (inventoryState.at("vision")) {
         testExpressionDownload(bundled, tmp.root);
         testLegacyVision(bundled, tmp.root / "legacy-vision");
