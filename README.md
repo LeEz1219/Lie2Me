@@ -10,6 +10,19 @@ An already configured installation can run offline. Reopen the app from your ins
 
 The [benchmark report from the earlier development builds](PERFORMANCE.md) covers visual-only decoding, full videos, processing time and memory.
 
+## Guides
+
+Start with the **[one-minute round](04-User-Guide.md#1-play-a-one-minute-round)** if the app is installed. To build from this repository, follow the **[platform guide](06-Build-and-Compile-Guide.md)**.
+
+| Document | What you can find |
+| --- | --- |
+| [01 · Source code deep dive](01-Source-Code-Deep-Dive.md) | Follow a recording through the app, trace a model update and find the functions and tests behind each operation. |
+| [02 · Source models](02-Source-Models.md) | Identify the authors, checkpoints, licenses, inference algorithms, complexity and measured costs. |
+| [03 · Medical point of view](03-Medical-Point-of-View.md) | Interpret movement and speech in context, with evidence, clinical examples and safeguards. |
+| [04 · User guide](04-User-Guide.md) | Select a GPU, set up models, play a round, read the displays and export results. |
+| [05 · Accuracy and testing](05-Accuracy-and-Testing.md) | Reproduce checks, interpret metrics and design a controlled comparison of model revisions. |
+| [06 · Build and compile guide](06-Build-and-Compile-Guide.md) | Download, build, verify and debug the desktop on Ubuntu, Windows and Apple silicon. |
+
 ## Choose a graphics processor
 
 Before starting a session, click **GPU · Auto** in the top bar next to the appearance button. Select a mode and click **Save**. The button shows the saved preference for this profile. You can change it between sessions without restarting. Wait for any model update to finish first.

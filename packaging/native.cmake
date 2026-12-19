@@ -43,7 +43,9 @@ endif()
 install(DIRECTORY ui DESTINATION "${assets}")
 install(DIRECTORY vendor/licenses DESTINATION "${assets}/vendor")
 install(FILES README.md models.tsv MODELS.md AUDIO.md VISION.md REFERENCE.md VISUAL-SPEECH.md
-        DESTINATION "${assets}")
+        01-Source-Code-Deep-Dive.md 02-Source-Models.md 03-Medical-Point-of-View.md
+        04-User-Guide.md 05-Accuracy-and-Testing.md 06-Build-and-Compile-Guide.md
+        BENCHMARK.md PERFORMANCE.md DESTINATION "${assets}")
 file(STRINGS "${PROJECT_SOURCE_DIR}/models.tsv" entries)
 foreach(entry IN LISTS entries)
   string(REPLACE "\t" ";" fields "${entry}")
