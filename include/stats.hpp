@@ -1,5 +1,6 @@
 #pragma once
 #include "util.hpp"
+#include <array>
 namespace sl {
 class Stats {
     struct Metric {
@@ -21,8 +22,10 @@ class Stats {
         Group group;
         std::map<string, double> span;
     };
-    Group metrics;
-    std::map<int, Second> times;
+    // Audio and video measure different things at their own pace. Keep them
+    // apart so that reprocessing one track can replace just that half.
+    std::array<Group, 2> metrics;
+    std::array<std::map<int, Second>, 2> times;
     deque<Sample> videoWindow, audioWindow;
     std::map<string, double> coverage;
     double videoSeconds = 0, active = 0, clipped = 0;
@@ -35,6 +38,7 @@ class Stats {
     double clock(bool video, bool audio) const { return video && audio ? std::min(vc, ac) : video ? vc : ac; }
     void video(double t, double dt, const Json &);
     void audio(double t, double dt, const Json &);
+    void replace(Stats &&next, bool video, bool audio);
     Json features(bool video, bool audio) const;
     Json summary() const;
     Json timeline() const;

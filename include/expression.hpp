@@ -22,6 +22,10 @@ public:
     ~ExpressionModel();
     fmae::Device useFmae(const std::filesystem::path& file, bool realtime, Processor processor = Processor::Auto);
     bool usingFmae() const;
+    // The last frame had a usable face but no score recent enough to show.
+    bool waiting() const;
+    // Let an unpaced file run space out CPU inference. No effect on a GPU.
+    void limitCpuCost();
     std::optional<Scores> process(const Frame& frame, const Anchors& points);
     void reset();
 

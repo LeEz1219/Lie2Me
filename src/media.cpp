@@ -302,6 +302,8 @@ struct Decoder {
     AVFrame *raw = av_frame_alloc();
     AVPacket *pkt = av_packet_alloc();
     SwsContext *scale = nullptr;
+    // Geometry, pixel format, matrix and range that the scaler was built for.
+    std::array<int, 7> scaleKey{};
     SwrContext *convert = nullptr;
     ~Decoder() {
         sws_freeContext(scale);
@@ -322,6 +324,55 @@ struct Decoder {
         ctx->pkt_timebase = s->time_base;
         ctx->max_pixels = 34000000;
         check(avcodec_open2(ctx, codec, nullptr), "Codec unavailable");
+    }
+    // swscale assumes BT.601 limited range unless told otherwise. Follow the
+    // stream's own tags, and use the usual HD convention for untagged video.
+    void prepareScale(int width, int height, int w, int h) {
+        auto format = AVPixelFormat(raw->format);
+        bool full = raw->color_range == AVCOL_RANGE_JPEG;
+        // The J formats only add a full range flag to the matching planar ones.
+        for (auto [jpeg, plain] : {std::pair{AV_PIX_FMT_YUVJ420P, AV_PIX_FMT_YUV420P},
+                                   std::pair{AV_PIX_FMT_YUVJ422P, AV_PIX_FMT_YUV422P},
+                                   std::pair{AV_PIX_FMT_YUVJ444P, AV_PIX_FMT_YUV444P},
+                                   std::pair{AV_PIX_FMT_YUVJ440P, AV_PIX_FMT_YUV440P},
+                                   std::pair{AV_PIX_FMT_YUVJ411P, AV_PIX_FMT_YUV411P}})
+            if (format == jpeg) {
+                format = plain;
+                full = true;
+            }
+        int matrix = SWS_CS_ITU601;
+        switch (raw->colorspace) {
+        case AVCOL_SPC_BT709:
+            matrix = SWS_CS_ITU709;
+            break;
+        case AVCOL_SPC_BT2020_NCL:
+        case AVCOL_SPC_BT2020_CL:
+            matrix = SWS_CS_BT2020;
+            break;
+        case AVCOL_SPC_SMPTE240M:
+            matrix = SWS_CS_SMPTE240M;
+            break;
+        case AVCOL_SPC_FCC:
+            matrix = SWS_CS_FCC;
+            break;
+        case AVCOL_SPC_UNSPECIFIED:
+            if (width >= 1280 || height > 576)
+                matrix = SWS_CS_ITU709;
+            break;
+        default:
+            break;
+        }
+        const std::array<int, 7> key{width, height, int(format), w, h, matrix, int(full)};
+        if (scale && key == scaleKey)
+            return;
+        sws_freeContext(scale);
+        scale = sws_getContext(width, height, format, w, h, AV_PIX_FMT_RGB24, SWS_BILINEAR, nullptr, nullptr, nullptr);
+        if (!scale)
+            throw runtime_error("Unsupported color format");
+        // Has no effect for RGB input, which swscale reports as unsupported.
+        sws_setColorspaceDetails(scale, sws_getCoefficients(matrix), full, sws_getCoefficients(matrix), 1, 0,
+                                 1 << 16, 1 << 16);
+        scaleKey = key;
     }
     std::shared_ptr<Frame> image(double t, double n, int turn) {
         auto f = FramePool::acquire(pool);
@@ -347,10 +398,7 @@ struct Decoder {
                     std::memcpy(pixels.data() + y * w * 3,
                                 raw->data[0] + std::ptrdiff_t(y) * raw->linesize[0], 3 * w);
         } else {
-            scale = sws_getCachedContext(scale, width, height, (AVPixelFormat)raw->format, w, h, AV_PIX_FMT_RGB24,
-                                         SWS_BILINEAR, nullptr, nullptr, nullptr);
-            if (!scale)
-                throw runtime_error("Unsupported color format");
+            prepareScale(width, height, w, h);
             uint8_t *dst[] = {pixels.data(), nullptr, nullptr, nullptr};
             int stride[] = {3 * w, 0, 0, 0};
             const int rows = sws_scale(scale, raw->data, raw->linesize, 0, height, dst, stride);
@@ -451,7 +499,18 @@ void Feed::run(bool isVideo) {
         }
         bool originReady = !src.live;
         double origin = src.origin, expected = isVideo ? src.vo : src.ao;
-        double lastFrame = -1.;
+        double lastFrame = -1., lastKept = -1.;
+        // Damaged packets lose their own samples only, not the rest of a file.
+        // A device stream has no damage to skip, so its errors stay fatal.
+        int damaged = 0;
+        double damagedAt = 0;
+        auto recoverable = [&](int code) {
+            if (src.live || code >= 0 || code == AVERROR(ENOMEM) || code == AVERROR_EXIT)
+                return false;
+            if (!damaged++)
+                damagedAt = expected;
+            return true;
+        };
         double pcmstart = 0;
         int64_t sent = 0;
         int rate = 0, channels = 0, format = -1;
@@ -505,9 +564,15 @@ void Feed::run(bool isVideo) {
             if (isVideo) {
                 if (t <= lastFrame)
                     return;
+                lastFrame = t;
+                // Spread high frame rate files evenly over the frames that are
+                // kept. Each of those also stands for the time until the next.
+                if (prev && src.stride > 1 && src.fps > 0 && t - lastKept < (src.stride - .5) / src.fps) {
+                    prev->duration = t + duration - prev->t;
+                    expected = t + duration;
+                    return;
+                }
                 if (prev) {
-                    if (t <= prev->t)
-                        return;
                     if (std::abs(t - prev->t - prev->duration) <= tick + 1e-8)
                         prev->duration = t - prev->t;
                     video(std::move(prev));
@@ -515,7 +580,7 @@ void Feed::run(bool isVideo) {
                     if (stop)
                         return;
                 }
-                lastFrame = t;
+                lastKept = t;
                 auto image = d.image(t, duration, turn);
                 if (src.live) {
                     video(image);
@@ -563,13 +628,23 @@ void Feed::run(bool isVideo) {
             }
             rc = avcodec_send_packet(d.ctx, eof ? nullptr : d.pkt);
             av_packet_unref(d.pkt);
-            check(rc, "Send packet");
-            while (!stop && (rc = avcodec_receive_frame(d.ctx, d.raw)) >= 0) {
-                process();
-                av_frame_unref(d.raw);
+            if (!recoverable(rc))
+                check(rc, "Send packet");
+            // A threaded decoder can report an error for one frame and still
+            // hold good ones. Bound the retries in case it never recovers.
+            for (int failures = 0; !stop;) {
+                rc = avcodec_receive_frame(d.ctx, d.raw);
+                if (rc >= 0) {
+                    process();
+                    av_frame_unref(d.raw);
+                    failures = 0;
+                } else if (rc == AVERROR(EAGAIN) || rc == AVERROR_EOF)
+                    break;
+                else if (!recoverable(rc))
+                    check(rc, "Decode");
+                else if (++failures >= 16)
+                    break;
             }
-            if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF)
-                check(rc, "Decode");
             if (eof)
                 break;
         }
@@ -583,6 +658,10 @@ void Feed::run(bool isVideo) {
         }
         if (!received && !stop)
             throw runtime_error("No input samples could be decoded.");
+        if (damaged && warning)
+            warning(string(isVideo ? "Video" : "Audio") + " is damaged from " + str(damagedAt, 1) + " s. Skipped " +
+                    std::to_string(damaged) + (damaged == 1 ? " unreadable section" : " unreadable sections") +
+                    " and analyzed the rest.");
         if (src.live && !stop)
             throw runtime_error("Capture ended unexpectedly.");
     };

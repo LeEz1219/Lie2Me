@@ -5,7 +5,10 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFuture>
+#include <QCloseEvent>
 #include <QIcon>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QPromise>
 #include <QThreadPool>
 #include <QTimer>
@@ -50,6 +53,18 @@ class LocalPage final : public QWebEnginePage {
     LocalPage(QWebEngineProfile *profile, const QUrl &url) : QWebEnginePage(profile), index(url) {}
 };
 
+class Window final : public QWebEngineView {
+    void closeEvent(QCloseEvent *event) override {
+        if (mayClose && !mayClose())
+            event->ignore();
+        else
+            QWebEngineView::closeEvent(event);
+    }
+
+  public:
+    std::function<bool()> mayClose;
+};
+
 // Qt WebChannel resolves a returned future on the main thread. Keep native
 // dialogs there, and serialize the same application actions as the GTK host.
 class Bridge final : public QObject {
@@ -61,6 +76,7 @@ class Bridge final : public QObject {
 
   public:
     bool smokeOK = false;
+    bool unsaved() const { return app.unsaved; }
     Bridge(QWidget *parent, const fs::path &root, const fs::path &home, const fs::path &initial,
            Options opts, bool smoke)
         : app(root, home, initial, std::move(opts), smoke), window(parent) {
@@ -142,6 +158,12 @@ QWebEngineScript clientScript() {
 }
 } // namespace
 
+void desktopError(const string &message) {
+    QMessageBox box(QMessageBox::Critical, appName, "Lie2Me couldn’t open");
+    box.setInformativeText(QString::fromStdString(message));
+    box.exec();
+}
+
 int desktop(const fs::path &root, const fs::path &home, const fs::path &initial, Options opts, bool smoke) {
     if (!initial.empty() && !fs::is_regular_file(initial))
         throw runtime_error("Choose a local recording.");
@@ -150,7 +172,7 @@ int desktop(const fs::path &root, const fs::path &home, const fs::path &initial,
     LocalAssets assets(index);
     QWebEngineProfile profile;
     profile.setUrlRequestInterceptor(&assets);
-    QWebEngineView window;
+    Window window;
     Bridge bridge(&window, root, home, initial, std::move(opts), smoke);
     QWebChannel channel;
     channel.registerObject("lie2me", &bridge);
@@ -159,7 +181,32 @@ int desktop(const fs::path &root, const fs::path &home, const fs::path &initial,
     page.scripts().insert(clientScript());
     page.settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
     page.settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
-    QObject::connect(&page, &QWebEnginePage::renderProcessTerminated, [] { QApplication::exit(1); });
+    // The session lives in this process. Losing the page must not lose it.
+    deque<double> crashes;
+    string fatal;
+    QObject::connect(&page, &QWebEnginePage::renderProcessTerminated, &page, [&] {
+        const double at = now();
+        crashes.push_back(at);
+        while (crashes.front() < at - 60)
+            crashes.pop_front();
+        if (smoke || crashes.size() >= 3) {
+            fatal = "The window keeps failing to load. Restart Lie2Me, or reinstall it if this continues.";
+            QApplication::exit(1);
+        } else
+            QTimer::singleShot(0, &page, [&] { page.load(index); });
+    });
+    window.mayClose = [&] {
+        if (!bridge.unsaved())
+            return true;
+        QMessageBox box(QMessageBox::Warning, appName, "Close without exporting?", QMessageBox::NoButton, &window);
+        box.setInformativeText("This session has not been exported. Closing Lie2Me discards its results.");
+        auto stay = box.addButton("Keep open", QMessageBox::RejectRole);
+        auto leave = box.addButton("Close", QMessageBox::DestructiveRole);
+        box.setDefaultButton(stay);
+        box.setEscapeButton(stay);
+        box.exec();
+        return box.clickedButton() == leave;
+    };
     window.setPage(&page);
     window.setAcceptDrops(false);
     window.setContextMenuPolicy(Qt::NoContextMenu);
@@ -174,8 +221,11 @@ int desktop(const fs::path &root, const fs::path &home, const fs::path &initial,
     window.load(index);
     window.show();
     int result = QApplication::exec();
-    if (!smoke)
+    if (!smoke) {
+        if (!fatal.empty())
+            throw runtime_error(fatal);
         return result;
+    }
     std::cerr << (bridge.smokeOK ? "Native desktop smoke passed." : "Desktop smoke failed.") << "\n";
     return bridge.smokeOK ? 0 : 1;
 }

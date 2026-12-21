@@ -15,5 +15,8 @@ class ModelManager {
     ~ModelManager();
     Json action(const string &key, const Json &request = Json::object());
     void configure(Options &options) const;
+    // For the one window that owns the profile. Removes interrupted downloads
+    // now, then rereads the installed models in the background once a week.
+    void maintain();
 };
 } // namespace sl

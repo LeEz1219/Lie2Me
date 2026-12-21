@@ -18,7 +18,8 @@ void Game::Track::update(double stamp, double v) {
         since = stamp;
         fast = base = v;
         variance = observed = 0;
-        filled = 0;
+        filled = scored = 0;
+        history.clear();
         baseline.reset();
     } else {
         if (dt <= .26)
@@ -33,26 +34,35 @@ void Game::Track::update(double stamp, double v) {
         base += a * diff;
         variance = (1 - a) * (variance + a * diff * diff);
     }
-    // At most 50 samples per signal, even on long-running streams.
-    while (filled < samples && (filled + 1) * .2 <= observed + 1e-6)
-        calibration[filled++] = fast;
+    // Bounded per signal, even on long-running streams.
+    while ((filled + 1) * spacing <= observed + 1e-6) {
+        ++filled;
+        history.push_back(fast);
+        if (history.size() > longest + delay)
+            history.pop_front();
+    }
     t = stamp;
 }
 Game::Reading Game::Track::score(int i) {
     const double scale = cues[i].scale * (i == 6 ? std::max(65., base) : 1.);
     const double noise = std::min(scale, std::sqrt(variance));
     const double points = std::clamp((fast - base - .25 * noise) / std::max(scale, 1.5 * noise), 0., 1.);
-    // A percentile requires actual observations. Freeze the first ten usable
-    // seconds and compare both upward and downward departures from their mean.
-    if (!baseline) {
-        center = std::accumulate(calibration.begin(), calibration.end(), 0.) / samples;
+    // A percentile requires actual observations. Compare both upward and
+    // downward departures from the mean of this person's earlier samples.
+    if (scored != filled) {
+        const size_t count = history.size() - std::min(delay, history.size() - samples);
+        center = std::accumulate(history.begin(), history.begin() + count, 0.) / count;
         unit = std::max(scale, 1.5 * noise);
         auto ref = std::make_shared<Baseline>();
         for (size_t j = 0; j < samples; ++j)
-            (*ref)[j] = std::abs(calibration[j] - center) / unit;
+            (*ref)[j] = std::abs(history[j * count / samples] - center) / unit;
         baseline = ref;
+        scored = filled;
     }
-    return {points, std::abs(fast - center) / unit, baseline};
+    double change = std::abs(fast - center);
+    for (auto it = history.end() - hold; it != history.end(); ++it)
+        change = std::min(change, (*it > center) == (fast > center) ? std::abs(*it - center) : 0.);
+    return {points, change / unit, baseline};
 }
 void Game::record(deque<Row> &q, double t, const vector<int> &valid, string note) {
     Row row{t, 0, {}, std::move(note)};
@@ -61,7 +71,7 @@ void Game::record(deque<Row> &q, double t, const vector<int> &valid, string note
         if (a.t < 0 || t - a.t > 1)
             continue;
         row.observed = std::max(row.observed, a.observed);
-        if (a.filled == samples && t - a.since >= .3 - 1e-6)
+        if (a.filled >= samples && t - a.since >= .3 - 1e-6)
             row.ready[i] = a.score(i);
     }
     q.push_back(std::move(row));

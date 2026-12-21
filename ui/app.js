@@ -189,6 +189,7 @@ function statuses(s){
  let a=active(),d=done()
  setText('title',d?'Session summary':mode==='file'?'File analysis':'Live analysis')
  const recovering=s.replay?.status==='running'
+ const left=recovering?s.replay.remaining_seconds:null
  $('stop').hidden=!a;$('stop').disabled=phase==='finishing'&&!recovering
  setText('stop',recovering?'Cancel recovery':'End session')
  $('sessionOptions').hidden=a||d||mode==='camera'
@@ -203,7 +204,7 @@ function statuses(s){
  $('addNote').disabled=phase==='idle'||phase==='starting'
  $('freeze').disabled=!s.reference_enabled||s.duration<7.95||!!s.expired?.length
  const label={starting:'Loading',running:'Live',done:'Complete',finishing:'Finishing',failed:'Failed',idle:'Standby'}
- setText('phase',recovering?'Recovering '+pct(s.replay.progress):label[phase])
+ setText('phase',recovering?'Recovering '+pct(s.replay.progress)+(left>0?' · '+(left<90?'about '+Math.max(5,5*Math.round(left/5))+' s':'about '+Math.round(left/60)+' min')+' left':''):label[phase])
  $('phase').className=phase==='running'?'live':phase
  setText('measureLabel',d?'Session mean':'Live intensity')
  setText('time',time(s.duration||0))
@@ -549,10 +550,11 @@ function renderRef(data){
  $('erase').disabled=!ref.total||active()
 }
 function dialog(title,html,ok,fn){
+ $('cancel').hidden=!fn // A notice has nothing to cancel.
  $('dialogTitle').textContent=title;$('fields').innerHTML=html;$('confirm').textContent=ok
  $('form').onsubmit=async e=>{
   e.preventDefault();$('confirm').disabled=true
-  try{await fn();$('dialog').close()}catch(err){$('dialogTitle').textContent=err.message}finally{$('confirm').disabled=false}
+  try{await fn?.();$('dialog').close()}catch(err){$('dialogTitle').textContent=err.message}finally{$('confirm').disabled=false}
  }
  $('dialog').showModal()
 }
@@ -693,6 +695,7 @@ async function init(){
  })
  if(info.file)select(info.file)
  else pick('both')
+ if(info.damagedPractice)dialog('Practice examples could not be read','<p>The file was damaged. It is kept in your Lie2Me folder as <b>'+esc(info.damagedPractice)+'</b>, and a new, empty practice profile was started.</p>','OK')
  await poll()
  if(info.smoke){
   // Explicit file-only offscreen integration test. No device sessions can start in this mode.

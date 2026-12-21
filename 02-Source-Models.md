@@ -120,7 +120,7 @@ $$
 
 **Proof.** Subtracting $m$ cancels a common scale in the ratio and bounds every exponential by one. At least one numerator equals one. Thus $p$ has nonnegative entries summing to one. Initialization sets $s=p$, and every update is a convex combination. Subtract $p$ at each step. The remaining factors multiply to $\exp(-\sum_j\Delta t_j/0.18)$, proving the claim. $\square$
 
-The filter resets on invalidation or a result interval over 250 ms. Sampling is spaced by at least 120 ms of media time during continuous tracking. A live FMAE worker keeps one replaceable waiting crop and suppresses results older than 1.5 seconds. In unpaced mode processing waits for sampled crops. A failed FMAE model can give way to MobileFaceNet. A time series crossing that change mixes two estimators. Even an exact simplex vector can be overconfident on an unfamiliar face. No calibration study here justifies interpreting a number as the probability of an internal emotion. See the [review by Barrett and colleagues](https://pubmed.ncbi.nlm.nih.gov/31313636/).
+The filter resets on invalidation or a result interval over 250 ms. Sampling is spaced by at least 120 ms of media time during continuous tracking. An automatic recovery pass on a CPU can widen that spacing to as much as 960 ms. A live FMAE worker keeps one replaceable waiting crop and suppresses results older than 1.5 seconds. If that withholds more than a quarter of the scores in a file, the recovery pass supplies them. In unpaced mode processing waits for sampled crops. A failed FMAE model can give way to MobileFaceNet. A time series crossing that change mixes two estimators. Even an exact simplex vector can be overconfident on an unfamiliar face. No calibration study here justifies interpreting a number as the probability of an internal emotion. See the [review by Barrett and colleagues](https://pubmed.ncbi.nlm.nih.gov/31313636/).
 
 ## 4. Speech activity, pitch and English captions
 
@@ -247,8 +247,10 @@ For a given measurement schema and label, let $p$ denote the number of features 
 
 $$
 d(x,z)^2=\frac1p\sum_{j=1}^p
-\frac{(x_j-z_j)^2}{\max\lbrace \sigma_j^2,(10^{-8}\max(1,|\mu_j|))^2\rbrace} .
+\frac{(x_j-z_j)^2}{\max\lbrace \sigma_j^2,f_j^2,(10^{-8}|\mu_j|)^2\rbrace} .
 $$
+
+Here $f_j$ is the smallest spread worth distinguishing: 0.15 for the variability of the active flag and 0.02 for every other feature. Without it, a profile recorded in unbroken speech would reject a window for one 100 ms pause.
 
 Fixed positive denominators turn $d$ into Euclidean distance after invertible diagonal scaling. Hence it is a metric. If a feature changes units by $x'_j=ax_j+b$ with $a\ne0$ and neither floor is active, its squared difference and variance both scale by $a^2$. Its contribution is invariant. The floor deliberately breaks that property near a constant feature so a new departure from a constant can be detected. Correlated features can still count similar evidence more than once.
 
@@ -256,7 +258,7 @@ The current session is excluded from its own practice profile. Training and quer
 
 The comparator permits a label only with at least six examples of each answer, three sessions overall and two sessions for each answer, followed by usable validation. It estimates held-out votes using training-fold scales. The support limit uses a separate 95th percentile of out-of-session fifth-neighbor distances under the full profile scale. Missing or out-of-range inputs can therefore yield no score. The extra check for a scripted rank requires at least six scored examples of each answer and more correct than incorrect decisions in **both** classes. The reported midrank counts held-out vote fractions below the current value plus half of ties. A value of 80 means a relative position in those practice votes. It supplies no 80% probability of dishonesty.
 
-The [baseline meter](src/game.cpp) instead ranks weighted movement and pitch departures against 50 calibration samples from ten usable seconds, using a small deadband. Its cues are lip press, brow lowering, head turn, hand motion, torso motion, blink rate and pitch. Pitch enters this comparison only with detected speech and a clipped fraction below 1%. Thus failure of the learned gate can leave the level-based audio segmenter running while withholding pitch from the baseline.
+The [baseline meter](src/game.cpp) instead ranks weighted movement and pitch departures against 50 samples of earlier behavior, using a small deadband. The reference starts with ten usable seconds, grows to a minute and trails the present by up to ten seconds. A departure must last one second. Its cues are lip press, brow lowering, head turn, hand motion, torso motion, blink rate and pitch. Pitch enters this comparison only with detected speech and a clipped fraction below 1%. Thus failure of the learned gate can leave the level-based audio segmenter running while withholding pitch from the baseline.
 
 A logistic model could give a compact global decision surface at the cost of additional fitting and regularization choices. The neighborhood approach permits direct inspection of vote counts and abstention outside observed support. Sparse examples and correlations within a session limit generalization.
 

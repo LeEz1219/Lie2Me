@@ -1,4 +1,5 @@
 #include "stats.hpp"
+#include <tuple>
 namespace sl {
 static const vector<string> regions = {
     "face",          "pose",          "eye_ok",     "lip_ok",        "rapid_ok",
@@ -12,13 +13,13 @@ void Stats::record(bool vid, double t, double n, Json vals, const Json &observed
         if (v.is_boolean())
             v = v.get<bool>() ? 1. : 0.;
         if (v.is_number() && std::isfinite(v.get<double>()))
-            metrics[k].add(v, n);
+            metrics[vid][k].add(v, n);
     }
     for (int sec = int(t); sec < t + n - 1e-9; sec++) {
         auto w = std::min(t + n, double(sec + 1)) - std::max(t, double(sec));
         if (w <= 1e-9)
             continue;
-        auto &bin = times[sec];
+        auto &bin = times[vid][sec];
         bin.span[vid ? "video_seconds" : "audio_seconds"] += w;
         if (vid)
             for (auto &k : regions)
@@ -51,6 +52,24 @@ void Stats::audio(double t, double n, const Json &r) {
     active += n * r.value("active", false);
     clipped += n * r.value("clip_fraction", 0.);
     record(false, t, n, r, nullptr);
+}
+void Stats::replace(Stats &&next, bool vid, bool aud) {
+    if (vid) {
+        metrics[1] = std::move(next.metrics[1]);
+        times[1] = std::move(next.times[1]);
+        videoWindow = std::move(next.videoWindow);
+        coverage = std::move(next.coverage);
+        videoSeconds = next.videoSeconds;
+        std::tie(frames, face, pose, lip, rapid) = std::tie(next.frames, next.face, next.pose, next.lip, next.rapid);
+        vc = next.vc;
+    }
+    if (aud) {
+        metrics[0] = std::move(next.metrics[0]);
+        times[0] = std::move(next.times[0]);
+        audioWindow = std::move(next.audioWindow);
+        std::tie(audioSeconds, active, clipped) = std::tie(next.audioSeconds, next.active, next.clipped);
+        ac = next.ac;
+    }
 }
 Json Stats::features(bool vid, bool aud) const {
     double t = clock(vid, aud);
@@ -103,11 +122,12 @@ Json Stats::features(bool vid, bool aud) const {
 }
 Json Stats::summary() const {
     Json m = Json::object(), o = Json::object();
-    for (auto &[key, a] : metrics)
-        m[key] = {{"mean", rnd(a.sum / a.weight, 5)},
-                  {"max", rnd(a.peak, 5)},
-                  {"samples", a.n},
-                  {"seconds", rnd(a.weight, 3)}};
+    for (auto &group : metrics)
+        for (auto &[key, a] : group)
+            m[key] = {{"mean", rnd(a.sum / a.weight, 5)},
+                      {"max", rnd(a.peak, 5)},
+                      {"samples", a.n},
+                      {"seconds", rnd(a.weight, 3)}};
     for (auto &k : regions)
         o[k] = coverage.contains(k) ? rnd(coverage.at(k), 3) : 0.;
     return {{"frames", frames},
@@ -124,15 +144,19 @@ Json Stats::summary() const {
             {"metrics", m}};
 }
 Json Stats::timeline() const {
+    std::map<int, Json> rows;
+    for (auto &track : times)
+        for (auto &[sec, b] : track) {
+            auto &r = rows[sec];
+            r["t"] = sec;
+            for (auto &[k, a] : b.group)
+                r[k] = rnd(a.sum / a.weight, 5);
+            for (auto &[k, v] : b.span)
+                r[k] = rnd(v, 5);
+        }
     Json list = Json::array();
-    for (auto &[sec, b] : times) {
-        Json r = {{"t", sec}};
-        for (auto &[k, a] : b.group)
-            r[k] = rnd(a.sum / a.weight, 5);
-        for (auto &[k, v] : b.span)
-            r[k] = rnd(v, 5);
+    for (auto &[_, r] : rows)
         list.push_back(std::move(r));
-    }
     return list;
 }
 } // namespace sl

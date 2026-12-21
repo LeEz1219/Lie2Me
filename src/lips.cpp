@@ -763,7 +763,7 @@ struct LipStream::Impl {
     std::condition_variable changed;
     std::once_flag finished;
     std::atomic<int> drops{0}, droppedFrames{0};
-    std::atomic<bool> failed{false};
+    std::atomic<bool> failed{false}, abandoned{false};
     std::string state = "Gathering video";
 
     // Only capture, annotation bookkeeping and job handoff take the mutex.
@@ -818,6 +818,16 @@ struct LipStream::Impl {
             prepWorker.join();
             decodeWorker.join();
         });
+    }
+
+    void abandon() {
+        {
+            std::lock_guard guard(lock);
+            abandoned = done = true;
+            inputs.clear();
+            bytes = 0;
+        }
+        changed.notify_all();
     }
 
     void setStatus(const std::string &value) {
@@ -1225,6 +1235,11 @@ struct LipStream::Impl {
     void processJob(const Job &job) {
         const auto core = std::span(job.samples).subspan(job.first, job.count);
         const double start = core.front()->t;
+        if (abandoned) {
+            if (job.final)
+                skip(start, job.end, "Stopped before decoding");
+            return;
+        }
         std::string reason, text;
         size_t marked = 0;
         try {
@@ -1290,6 +1305,7 @@ LipStream::~LipStream() { finish(); }
 void LipStream::push(std::shared_ptr<const Frame> f) { impl_->push(std::move(f)); }
 void LipStream::mark(double t, const Json &result) { impl_->mark(t, result); }
 void LipStream::finish() { impl_->finish(); }
+void LipStream::abandon() { impl_->abandon(); }
 std::string LipStream::status() const {
     std::lock_guard guard(impl_->lock);
     return impl_->state;

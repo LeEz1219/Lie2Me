@@ -362,7 +362,9 @@ public:
 };
 
 size_t thread_budget() {
-    return std::clamp(availableProcessors() / 3, 1, 4);
+    // A second thread takes about a third off each phrase on four cores.
+    const int available = availableProcessors();
+    return std::clamp(available / 3, available >= 4 ? 2 : 1, 4);
 }
 
 // Whisper's BPE vocabulary maps each possible raw byte to a printable code point.

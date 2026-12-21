@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <openssl/evp.h>
 #include <string_view>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace sl {
 namespace {
@@ -80,6 +83,80 @@ string verified(const fs::path &path, const Asset &file, std::stop_token stop = 
     return file.sha256.empty() || sha == file.sha256 ? sha : string{};
 }
 
+// Hashing every installed model takes seconds. Remember each result with the
+// file's identity, and hash again as soon as any part of that changes.
+class Checks {
+    fs::path file;
+    Json rows = Json::object(), used = Json::object();
+    mutable std::mutex mutex;
+    static constexpr double week = 7 * 86400.;
+
+    static string identity(const fs::path &path) {
+#ifdef _WIN32
+        std::error_code ec;
+        const auto size = fs::file_size(path, ec);
+        const auto time = ec ? fs::file_time_type{} : fs::last_write_time(path, ec);
+        return ec ? "" : std::to_string(size) + ":" + std::to_string(time.time_since_epoch().count());
+#else
+        // The change time also moves when a copy restores the modified time.
+        struct stat s{};
+        if (stat(path.c_str(), &s))
+            return {};
+#ifdef __APPLE__
+        const auto m = s.st_mtimespec, c = s.st_ctimespec;
+#else
+        const auto m = s.st_mtim, c = s.st_ctim;
+#endif
+        string id;
+        for (long long part : {(long long)s.st_dev, (long long)s.st_ino, (long long)s.st_size, (long long)m.tv_sec,
+                               (long long)m.tv_nsec, (long long)c.tv_sec, (long long)c.tv_nsec})
+            id += std::to_string(part) + ":";
+        return id;
+#endif
+    }
+
+  public:
+    explicit Checks(fs::path path) : file(std::move(path)) {
+        std::ifstream in(file);
+        if (in)
+            rows = Json::parse(in, nullptr, false);
+        if (!rows.is_object())
+            rows = Json::object();
+    }
+    // Hashes the file unless this exact file was hashed within the week, or
+    // whenever if any earlier result will do.
+    string checksum(const fs::path &path, const Asset &asset, std::stop_token stop, bool anyAge) {
+        const auto key = pathUtf8(path), id = identity(path);
+        {
+            std::lock_guard lock(mutex);
+            const auto &row = rows.contains(key) ? rows[key] : used[key];
+            if (!id.empty() && getstr(row, "id") == id && getstr(row, "sha256").size() == 64) {
+                const double age = epoch() - (row.contains("at") && row["at"].is_number() ? row["at"].get<double>() : 0.);
+                if (anyAge || (age >= 0 && age < week)) {
+                    const string sha = row["sha256"];
+                    used[key] = Json(row);
+                    return sha;
+                }
+            }
+        }
+        const auto sha = sl::checksum(path, asset, stop);
+        std::lock_guard lock(mutex);
+        rows.erase(key);
+        used.erase(key);
+        if (!sha.empty() && identity(path) == id)
+            used[key] = {{"id", id}, {"sha256", sha}, {"at", rnd(epoch(), 0)}};
+        return sha;
+    }
+    void save() const {
+        std::lock_guard lock(mutex);
+        try {
+            write_private(file, dump(used));
+        } catch (const std::exception &) {
+            // The next start only takes longer.
+        }
+    }
+};
+
 struct Track {
     string id;
     fs::path root;
@@ -107,20 +184,28 @@ struct Track {
             result["download_size"] = fmae::sourceBytes;
         return result;
     }
-    void inspect(std::stop_token stop = {}) {
+    // Without earlier checks every file is read in full.
+    void inspect(std::stop_token stop = {}, Checks *checks = nullptr, bool anyAge = false) {
+        auto valid = [&](const fs::path &path, const Asset &file) {
+            if (!checks || file.sha256.empty() || !file.md5.empty())
+                return !verified(path, file, stop).empty();
+            std::error_code ec;
+            return fs::is_regular_file(path, ec) && fs::file_size(path, ec) == file.bytes &&
+                   checks->checksum(path, file, stop, anyAge) == file.sha256;
+        };
         ready = true;
         partial = legacy = false;
         std::error_code ec;
         for (auto &[path, a] : catalog::files(id, installed)) {
             checkpoint(stop);
             partial |= fs::exists(root / path, ec);
-            if (!verified(root / path, a, stop).empty())
+            if (valid(root / path, a))
                 continue;
             // Recognize the prior release without ever treating unknown files as usable.
             if (path == "silero_vad_v6.onnx") {
                 a.bytes = 1245151;
                 a.sha256 = "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2";
-                legacy = !verified(root / path, a, stop).empty();
+                legacy = valid(root / path, a);
                 if (legacy)
                     continue;
             }
@@ -134,6 +219,7 @@ using Tracks = std::map<string, Track>;
 
 // A staging directory becomes visible only when the atomic profile write
 // selects it. Even a canceled transfer can never overwrite the live model.
+constexpr auto unfinished = ".unfinished";
 struct Stage {
     fs::path path;
     bool keep = false;
@@ -141,6 +227,11 @@ struct Stage {
         fs::create_directories(dir);
         if (!fs::create_directory(path))
             throw runtime_error("Could not create space for the model.");
+        std::ofstream(path / unfinished).flush(); // Lets a later start tidy up after a crash.
+    }
+    void complete() const {
+        std::error_code ec;
+        fs::remove(path / unfinished, ec);
     }
     ~Stage() {
         std::error_code ec;
@@ -201,16 +292,17 @@ void testModel(const string &id, const fs::path &path, const Files &files, Proce
 
 struct ModelManager::Impl {
     fs::path bundled, selected, store, preferences;
+    Checks checks;
     Download download;
     Tracks tracks;
     std::mutex mutex;
     bool busy = false;
     Json job{{"progress", 0}, {"message", ""}, {"error", false}, {"action", ""}, {"id", ""}};
-    std::jthread worker; // Stop and join before destroying any worker state.
+    std::jthread worker, auditor; // Stop and join before destroying any worker state.
 
     Impl(fs::path app, fs::path models, const fs::path &home, Download fetch)
         : bundled(std::move(app)), selected(std::move(models)), store(home / "model-packs"),
-          preferences(home / "models.json"), download(std::move(fetch)) {
+          preferences(home / "models.json"), checks(home / "model-checks.json"), download(std::move(fetch)) {
         std::ifstream in(preferences);
         Json saved = in ? Json::parse(in, nullptr, false) : Json::object();
         for (const string id : {"vision", "expression", "audio", "lips"}) {
@@ -239,7 +331,60 @@ struct ModelManager::Impl {
             }
             if (id == "vision" && !t.folder.empty())
                 completeVisionPack(t, bundled);
-            t.inspect();
+            t.inspect({}, &checks, true);
+        }
+        checks.save();
+    }
+
+    // Read the installed files in full again once a week, behind the open
+    // window. This finds disk damage that leaves a file's dates unchanged.
+    void audit(std::stop_token stop) {
+        Tracks copy;
+        {
+            std::lock_guard lock(mutex);
+            copy = tracks;
+        }
+        try {
+            for (auto &[id, t] : copy) {
+                const bool before = t.ready;
+                t.inspect(stop, &checks);
+                std::lock_guard lock(mutex);
+                auto &current = tracks.at(id);
+                if (before && !t.ready && !busy && current.root == t.root && current.installed == t.installed) {
+                    current = t;
+                    job = {{"id", id}, {"action", "check"}, {"error", true}, {"progress", 0},
+                           {"message", "A model file was damaged on disk. Choose Repair in Model setup."}};
+                }
+            }
+            checks.save();
+        } catch (const std::exception &) {
+            // Stopped with the app, or unreadable. The next start checks again.
+        }
+    }
+
+    // Remove what an interrupted installation left behind. Only the owner of
+    // the profile may do this, since another window could be downloading.
+    void tidy() const {
+        std::error_code ec;
+        if (!fs::is_directory(fs::symlink_status(store, ec)))
+            return;
+        std::ifstream in(preferences);
+        const Json saved = in ? Json::parse(in, nullptr, false) : Json();
+        std::set<string> selectedPacks;
+        if (saved.is_object())
+            for (const auto &entry : saved)
+                if (entry.is_object())
+                    selectedPacks.insert(getstr(entry, "folder"));
+        for (const auto &entry : fs::directory_iterator(store, ec)) {
+            const auto name = pathUtf8(entry.path().filename());
+            if (name.size() != 32 || name.find_first_not_of("0123456789abcdef") != string::npos ||
+                selectedPacks.contains(name) || !fs::is_directory(entry.symlink_status(ec)))
+                continue;
+            // Earlier versions left no marker. With unreadable settings, a
+            // complete pack could still be the one in use.
+            if (saved.is_object() || fs::exists(entry.path() / unfinished, ec) ||
+                fs::exists(entry.path() / "FMAE_RAFDB.part", ec))
+                fs::remove_all(entry.path(), ec);
         }
     }
 
@@ -444,6 +589,7 @@ struct ModelManager::Impl {
         t.installed = t.offered;
         t.ready = t.partial = true;
         t.legacy = false;
+        stage.complete();
         save(next);
         stage.keep = !t.folder.empty();
         retire(previous);
@@ -513,6 +659,10 @@ struct ModelManager::Impl {
 ModelManager::ModelManager(fs::path bundled, fs::path selected, fs::path home, Download transfer)
     : impl(std::make_unique<Impl>(std::move(bundled), std::move(selected), home, std::move(transfer))) {}
 ModelManager::~ModelManager() = default;
+void ModelManager::maintain() {
+    impl->tidy();
+    impl->auditor = std::jthread([this](std::stop_token stop) { impl->audit(stop); });
+}
 Json ModelManager::action(const string &key, const Json &request) {
     return impl->action(key, request);
 }

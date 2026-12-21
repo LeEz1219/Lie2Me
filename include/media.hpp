@@ -8,6 +8,8 @@ struct Source {
     int vi = -1, ai = -1;
     double vo = 0, ao = 0;
     bool live = false;
+    // Decode every frame but deliver one in this many. See analysisStride.
+    int stride = 1;
     vector<string> camera, fallback, mic;
     Json kinds() const {
         Json k = Json::array();
@@ -26,6 +28,12 @@ struct Source {
             throw runtime_error("No usable selected input stream.");
     }
 };
+// Faces and lips are measured at 24–36 fps. Following a 60 fps recording frame
+// by frame doubles the work and makes slower computers fall behind playback.
+inline int analysisStride(double fps) {
+    const int n = std::isfinite(fps) ? std::clamp(int(std::lround(fps / 30.)), 1, 16) : 1;
+    return n > 1 && fps / n < 24 - .05 ? n - 1 : n;
+}
 Source probe(const fs::path &path);
 Source capture(string camera, string mic);
 Json devices();

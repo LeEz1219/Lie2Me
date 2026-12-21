@@ -311,6 +311,9 @@ Vision::~Vision() = default;
 fmae::Device Vision::useFmae(const std::filesystem::path& file, Processor processor) {
     return impl_->measurements.useFmae(file, impl_->live, processor);
 }
+void Vision::limitCpuCost() {
+    if (!impl_->live) impl_->measurements.limitCpuCost();
+}
 Json Vision::process(const Frame& frame) { return impl_->process(frame); }
 std::array<Json, 2> Vision::processPair(const Frame& a, const Frame& b) { return impl_->pair(a, b); }
 } // namespace sl
@@ -890,6 +893,7 @@ struct Measurements::Impl {
             const bool large = classifier && classifier->usingFmae();
             expressions(frame, dt, eyes, f, scores);
             if (large && !classifier->usingFmae()) out["expression_error"] = true;
+            if (large && !scores.contains("expression_joy") && classifier->waiting()) out["expression_late"] = true;
         }
 
         bool stable = ref && dt > 0 && dt <= .13 && span >= 68 &&
@@ -983,6 +987,9 @@ Measurements::~Measurements() = default;
 fmae::Device Measurements::useFmae(const std::filesystem::path& file, bool realtime, Processor processor) {
     if (!impl_->classifier) throw std::runtime_error("Face tracking is unavailable.");
     return impl_->classifier->useFmae(file, realtime, processor);
+}
+void Measurements::limitCpuCost() {
+    if (impl_->classifier) impl_->classifier->limitCpuCost();
 }
 Json Measurements::process(const Frame& frame, const FaceResult& faces, const PoseResult& poses,
                            double poseAge) {

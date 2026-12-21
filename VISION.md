@@ -6,7 +6,7 @@ Use one person with the camera fixed at eye height. Frame the eyes, mouth, shoul
 
 The face and pose models run locally with chronological frame timestamps. The app estimates the shape and motion visible in each accepted frame. A value of 70% for smile is a model coefficient of 0.70 for raised lip corners. A person can smile while feeling tense. A high score alone cannot establish happiness, stress, deception or intent. An ordinary camera also cannot directly measure the electrical activity of individual facial muscles.
 
-A camera or paced video normally queues up to three frames for tracking. To handle a brief slowdown, up to two more may wait when the oldest and newest queued frames are within 140 ms of one another. The lip reader has its own input queue and waits up to 240 ms for landmarks during playback. A sustained slowdown can still cause missing measurements. With automatic recovery enabled, Lie2Me can reprocess a local file after playback. Camera frames lost during a live session cannot be recovered.
+A camera or paced video normally queues up to three frames for tracking. To handle a brief slowdown, up to two more may wait when the oldest and newest queued frames are within 140 ms of one another. The lip reader has its own input queue and waits up to 240 ms for landmarks during playback. A sustained slowdown can still cause missing measurements. Files above 45 fps are analyzed at an evenly spaced share of their frames, such as 30 of 60 per second. On Linux, CPU expression inference runs at a lower priority so that tracking keeps its place. With automatic recovery enabled, Lie2Me can reprocess a local file after playback. Camera frames lost during a live session cannot be recovered.
 
 ## Expression & practice
 
@@ -29,7 +29,7 @@ Lie2Me maps the RAF-DB output order to the same seven categories as MobileFaceNe
 
 ### Timing and summaries
 
-During continuous tracking, both models sample at intervals of at least 120 ms of video time. A 180 ms exponential filter reduces flicker. Face loss, ambiguous tracking, a blocked eye or mouth, a large face jump or a gap over 250 ms clears the filter.
+During continuous tracking, both models sample at intervals of at least 120 ms of video time. A recovery pass on a CPU can space FMAE up to 960 ms apart. A 180 ms exponential filter reduces flicker. Face loss, ambiguous tracking, a blocked eye or mouth, a large face jump or a gap over 250 ms clears the filter.
 
 For cameras and paced playback, FMAE runs in a separate worker. While it processes a crop, only the newest waiting crop is kept. The display can lag the preview or miss a brief expression. Scores stay blank until a result arrives and are withheld when the most recent result is more than 1.5 seconds old. Losing the track invalidates outstanding results. In `--fast` file analysis, Lie2Me waits for each sampled crop to finish.
 

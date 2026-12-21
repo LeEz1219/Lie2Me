@@ -134,6 +134,90 @@ void rotation(const TempFolder &tmp) {
         }
 }
 
+// Overwrite part of the payload while leaving the container's index intact.
+void damage(const fs::path &path, size_t bytes) {
+    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(std::streamoff(fs::file_size(path) * 2 / 5));
+    uint32_t noise = 12345;
+    for (size_t i = 0; i < bytes; ++i) {
+        noise = noise * 1664525 + 1013904223;
+        file.put(char(noise >> 24));
+    }
+    require(file.good(), "Damage a recording");
+}
+
+void damagedFiles(const TempFolder &tmp) {
+    auto path = tmp.generate("damaged.mov", {"-f", "lavfi", "-i", "testsrc2=s=320x240:r=25:d=4",
+                                             "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000:duration=4",
+                                             "-c:v", "png", "-c:a", "aac"});
+    damage(path, 60000);
+    auto src = probe(path);
+    Capture video, audio;
+    video.run(src, true);
+    require(video.frames.size() >= 90 && video.frames.size() < 100, "Damaged pictures ended the recording");
+    near(video.frames.back()->t, 3.96, "Last picture after damage");
+    require(video.warnings.size() == 1 && video.warnings[0].find("damaged") != string::npos, "Unreported damage");
+
+    path = tmp.generate("damaged.m4a", {"-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000:duration=12",
+                                        "-c:a", "aac"});
+    damage(path, 4096);
+    audio.run(probe(path), false);
+    require(!audio.blocks.empty() && audio.blocks.back().t > 11.5, "Damaged sound ended the recording");
+    require(audio.warnings.size() == 1, "Unreported sound damage");
+    // A file with nothing left to decode is still an error.
+    path = tmp.generate("destroyed.m4a", {"-f", "lavfi", "-i", "sine=frequency=300:duration=2", "-c:a", "aac"});
+    auto src2 = probe(path);
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << "not a recording";
+    bool rejected = false;
+    try {
+        Capture none;
+        none.run(src2, false);
+    } catch (const runtime_error &) {
+        rejected = true;
+    }
+    require(rejected, "Unreadable file accepted");
+}
+
+void colors(const TempFolder &tmp) {
+    auto check = [&](const string &name, const string &size, const string &matrix, const string &range, bool tagged) {
+        vector<string> args{"-f", "lavfi", "-i", "color=c=0xC86432:s=" + size + ":r=5:d=0.4,format=gbrp,"
+                            "scale=out_color_matrix=" + matrix + ":out_range=" + range + ",format=yuv444p",
+                            "-c:v", "ffv1", "-color_range", range};
+        if (tagged)
+            args.insert(args.end(), {"-colorspace", matrix == "bt601" ? "smpte170m" : matrix});
+        Capture result;
+        result.run(probe(tmp.generate(name + ".mkv", args)), true);
+        const auto &f = *result.frames.at(0);
+        const auto *p = &f.rgb[3 * (f.h / 2 * f.w + f.w / 2)];
+        for (auto [actual, expected] : {std::pair{p[0], 200}, std::pair{p[1], 100}, std::pair{p[2], 50}})
+            if (std::abs(int(actual) - expected) > 3)
+                throw runtime_error(name + " color " + std::to_string(p[0]) + "," + std::to_string(p[1]) + "," +
+                                    std::to_string(p[2]));
+    };
+    check("HD limited", "1280x720", "bt709", "tv", true);
+    check("HD full range", "1280x720", "bt709", "pc", true);
+    check("HD untagged", "1280x720", "bt709", "tv", false);
+    check("SD untagged", "640x480", "bt601", "tv", false);
+    check("SD tagged HD", "640x480", "bt709", "tv", true);
+}
+
+void thinning(const TempFolder &tmp) {
+    for (auto [fps, stride] : {std::pair{0., 1}, std::pair{24., 1}, std::pair{30., 1}, std::pair{45., 1},
+                               std::pair{47.952, 2}, std::pair{50., 2}, std::pair{59.94, 2}, std::pair{120., 4}})
+        require(analysisStride(fps) == stride, "Analysis stride at " + str(fps));
+    auto src = probe(tmp.generate("fast.mkv", {"-f", "lavfi", "-i", "testsrc2=s=160x120:r=60:d=1", "-c:v", "ffv1"}));
+    src.stride = analysisStride(src.fps);
+    Capture result;
+    result.run(src, true);
+    require(result.frames.size() == 30, "Kept " + std::to_string(result.frames.size()) + " of 60 frames");
+    double covered = 0;
+    for (int i = 0; i < 30; ++i) {
+        near(result.frames[i]->t, i / 30., "Kept frame time");
+        covered += result.frames[i]->duration;
+    }
+    near(covered, 1., "Skipped frames left a gap", .003);
+}
+
 void sharedFrames(const TempFolder &tmp) {
     auto path = tmp.generate("rgb.mov", {"-f", "lavfi", "-i", "testsrc=s=321x179:r=24:d=1",
                                          "-c:v", "rawvideo", "-pix_fmt", "rgb24"});
@@ -277,6 +361,9 @@ int main() {
         cadence(tmp);
         discontinuities(tmp);
         rotation(tmp);
+        damagedFiles(tmp);
+        colors(tmp);
+        thinning(tmp);
         sharedFrames(tmp);
         simulatedLive();
         captureFailures(tmp);

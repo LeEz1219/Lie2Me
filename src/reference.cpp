@@ -79,9 +79,18 @@ struct Counts {
     auto rank() const { return std::tuple(!votes.accuracy().is_null(), yes+no, sessions); }
 };
 
+// The smallest spread worth telling apart. Window features are scores from 0 to
+// 1. One 100 ms pause in eight seconds of sound moves active_sd by .11 alone.
+Values resolution(const Schema& keys) {
+    Values floors;
+    for (const auto& key : keys) floors.push_back(key == "active_sd" ? .15 : .02);
+    return floors;
+}
+
 // Compute the reciprocal population variance from a training fold only.
-// A change to a previously constant coordinate should increase the distance.
-Values weights(const vector<Observation>& rows, const Indices& train) {
+// A change to a previously constant coordinate should increase the distance,
+// but only in proportion to a difference that could matter.
+Values weights(const vector<Observation>& rows, const Indices& train, const Values& floors) {
     Values mean(rows.front().x.size()), variance(mean.size());
     for (auto i : train)
         for (size_t j = 0; j < mean.size(); ++j) mean[j] += rows[i].x[j];
@@ -93,7 +102,7 @@ Values weights(const vector<Observation>& rows, const Indices& train) {
         }
     }
     for (size_t j = 0; j < mean.size(); ++j) {
-        const double floor = 1e-8 * std::max(1., std::abs(mean[j]));
+        const double floor = std::max(floors[j], 1e-8 * std::abs(mean[j]));
         variance[j] = 1. / std::max(floor*floor, variance[j]/train.size());
     }
     return variance;
@@ -142,6 +151,7 @@ struct Model {
 
 struct Profile {
     vector<Observation> rows;
+    Values floors;
     std::array<Counts, names.size()> counts{};
     vector<Model> models;
     Values scriptedVotes;
@@ -164,13 +174,13 @@ struct Profile {
         }
         if (candidates.empty()) return;
 
-        const Values all_weights = weights(rows, indices);
+        const Values all_weights = weights(rows, indices, floors);
         Values radii;
         for (const auto& [session, held_out] : sessions) {
             Indices train;
             for (auto i : indices) if (rows[i].session != session) train.push_back(i);
             if (train.size() < neighbors) continue;
-            const auto fold_weights = weights(rows, train);
+            const auto fold_weights = weights(rows, train, floors);
             for (auto i : held_out) {
                 const auto near = nearest(rows, train, fold_weights, rows[i].x);
                 for (auto label : candidates) {
@@ -229,7 +239,10 @@ struct ReferenceSnapshot::Impl {
             }
             profiles[std::move(keys)].rows.push_back(std::move(point));
         }
-        for (auto& [_, profile] : profiles) profile.fit();
+        for (auto& [keys, profile] : profiles) {
+            profile.floors = resolution(keys);
+            profile.fit();
+        }
     }
 
     Json status(const Schema* only = nullptr) const {
@@ -317,6 +330,20 @@ ReferenceStore::ReferenceStore(const fs::path& filename) : file_(filename) {
         }
     } catch (const std::exception&) {
         throw std::invalid_argument("Invalid reference file. Move it aside before starting a new profile.");
+    }
+}
+
+std::shared_ptr<ReferenceStore> ReferenceStore::open(const fs::path& filename, fs::path* damaged) {
+    try {
+        return std::make_shared<ReferenceStore>(filename);
+    } catch (const std::invalid_argument&) {
+        // Keep the examples. They may be repairable or belong to a newer version.
+        auto aside = filename;
+        aside.replace_filename(filename.stem().u8string() + u8"-damaged-" +
+                               fs::path(uuid().substr(0, 8)).u8string() + filename.extension().u8string());
+        fs::rename(filename, aside);
+        if (damaged) *damaged = aside;
+        return std::make_shared<ReferenceStore>(filename);
     }
 }
 

@@ -165,6 +165,38 @@ void test_persistence() {
     write_private(tmp.file,R"({"version":1,"rows":[{"session":"bad","features":{},"labels":{}}]})");
     expect_error([&] { ReferenceStore invalid(tmp.file); });
 }
+
+void test_damaged() {
+    Scratch tmp;
+    ReferenceStore(tmp.file).add(query,{{"calm",true}},"id");
+    fs::path aside;
+    require(ReferenceStore::open(tmp.file,&aside)->status()["total"] == 1 && aside.empty(), "Healthy profile moved");
+    const auto broken = read(tmp.file).substr(0,30);
+    write_private(tmp.file,broken);
+    auto store = ReferenceStore::open(tmp.file,&aside);
+    require(store->status()["total"] == 0 && !fs::exists(tmp.file), "Damaged profile kept in place");
+    require(aside.parent_path() == tmp.file.parent_path() && read(aside) == broken, "Damaged profile lost");
+    store->add(query,{{"calm",true}},"id");
+    require(ReferenceStore::open(tmp.file,&aside)->status()["total"] == 1 && read(aside) == broken, "New profile");
+}
+
+void test_brief_pause() {
+    // Every example was unbroken speech, so "active" never varied.
+    auto window = [](double level, double pauses) {
+        const double active = 1 - pauses/80;
+        return Json{{"active_mean",active}, {"active_sd",std::sqrt(active*(1-active))},
+                    {"level_mean",level}, {"level_sd",.1}};
+    };
+    Scratch tmp;
+    ReferenceStore store(tmp.file);
+    for (int i = 0; i < 24; ++i)
+        store.add(window((i%2 ? .7 : .3)+.01*(i%5),0), {{"calm",i%2==0}}, std::to_string(i%4));
+    const auto profile = store.snapshot();
+    require(profile->estimate(window(.31,0))["calm"]["status"] == "ready", "Familiar window");
+    const auto pause = profile->estimate(window(.31,1))["calm"];
+    require(pause["distance"] < 1, "One 100 ms pause dominated the distance");
+    require(profile->estimate(window(.31,40))["calm"]["status"] == "out_of_range", "Half silence accepted");
+}
 } // namespace
 
 int main() {
@@ -172,6 +204,8 @@ int main() {
         test_profile();
         test_ties();
         test_persistence();
+        test_damaged();
+        test_brief_pause();
         std::cout << "Reference tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

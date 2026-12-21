@@ -210,6 +210,60 @@ void testProfile(const fs::path &models, const fs::path &profile) {
     assert(!reopened.action("modelStatus")["items"]["vision"]["enabled"].get<bool>());
 }
 
+// A restart trusts files it has already read, and only as long as they have
+// not been touched. Interrupted installations are removed, others are not.
+void testUpkeep(const fs::path &models, const fs::path &tmp) {
+    auto offline = [](const auto &...) { throw runtime_error("Unexpected download"); };
+    const auto folder = tmp / "upkeep-models", profile = tmp / "upkeep";
+    fs::create_directories(folder);
+    for (const auto &[name, _] : catalog::files("vision", Json::object()))
+        fs::copy_file(models / name, folder / name);
+    auto ready = [&] {
+        return ModelManager(folder, folder, profile, offline).action("modelStatus")["items"]["vision"]["ready"].get<bool>();
+    };
+    assert(ready());
+    const auto record = Json::parse(read(profile / "model-checks.json"));
+    const auto target = folder / "face_landmarker.task";
+    assert(record.size() == 3 && record.contains(pathUtf8(target)) && ready());
+    // Same size and same modified time, different content.
+    const auto stamp = fs::last_write_time(target);
+    std::fstream damage(target, std::ios::in | std::ios::out | std::ios::binary);
+    damage.put('!');
+    damage.close();
+#ifndef _WIN32
+    fs::last_write_time(target, stamp);
+#endif
+    assert(!ready());
+    fs::remove(target);
+    fs::copy_file(models / "face_landmarker.task", target);
+    assert(ready());
+    write_private(profile / "model-checks.json", "{damaged");
+    assert(ready());
+
+    const auto packs = profile / "model-packs";
+    const auto orphan = packs / uuid(), chosen = packs / uuid(), other = packs / "my backup";
+    for (const auto &dir : {orphan, chosen, other}) {
+        fs::create_directories(dir);
+        write_private(dir / "model.bin", "partial");
+    }
+    {
+        // Settings are missing, so a pack without a marker could be in use.
+        ModelManager m(folder, folder, profile, offline);
+        m.maintain();
+        assert(fs::exists(orphan) && fs::exists(chosen));
+        write_private(orphan / ".unfinished", "");
+        m.maintain();
+        assert(!fs::exists(orphan) && fs::exists(chosen) && fs::exists(other));
+    }
+    fs::create_directories(orphan);
+    write_private(profile / "models.json",
+                  dump(Json{{"audio", {{"folder", chosen.filename().string()}, {"release", "unreadable"}}}}));
+    ModelManager m(folder, folder, profile, offline);
+    assert(fs::exists(orphan)); // Only the owner of the profile cleans up.
+    m.maintain();
+    assert(!fs::exists(orphan) && fs::exists(chosen) && fs::exists(other));
+}
+
 void testRepair(const fs::path &models, const fs::path &tmp) {
     auto offline = [](const auto &...) { throw runtime_error("Unexpected download"); };
     auto folder = tmp / "broken";
@@ -451,6 +505,7 @@ int main(int argc, char **argv) {
         if (!present.get<bool>())
             std::cout << "Model checks requiring " << id << " skipped. Missing assets.\n";
     if (inventoryState.at("vision")) {
+        testUpkeep(bundled, tmp.root);
         testExpressionDownload(bundled, tmp.root);
         testLegacyVision(bundled, tmp.root / "legacy-vision");
     }

@@ -63,7 +63,7 @@ void realtime(const fs::path& root) {
     Frame frame{256, 256, std::vector<uint8_t>(256 * 256 * 3, 112), 0., .04};
     ExpressionModel::Anchors points{{{88, 101}, {168, 101}, {128, 141}, {96, 181}, {160, 181}}};
     auto checkDelivery = [&](int track) {
-        assert(!classifier.process(frame, points));
+        assert(!classifier.process(frame, points) && classifier.waiting());
         std::optional<ExpressionModel::Scores> scores;
         const auto submitted = Clock::now();
         constexpr auto timeout = std::chrono::seconds(120);
@@ -76,7 +76,7 @@ void realtime(const fs::path& root) {
         std::cout << "FMAE async track=" << track << " wait_ms=" << elapsedMs(submitted)
                   << " timeout_s=" << timeout.count() << " delivered=" << bool(scores)
                   << " using_fmae=" << classifier.usingFmae() << std::endl;
-        assert(classifier.usingFmae() && scores);
+        assert(classifier.usingFmae() && scores && !classifier.waiting());
         assert(std::abs(std::accumulate(scores->begin(), scores->end(), 0.) - 1.) < 1e-6);
     };
     // Reset a known result. Otherwise the first crop can still be running
@@ -88,7 +88,8 @@ void realtime(const fs::path& root) {
     frame.t += .5;
     assert(!classifier.process(frame, points));
     points.front().x = -1;
-    assert(!classifier.process(frame, points));
+    // A face that cannot be scored is not one that is waiting for a score.
+    assert(!classifier.process(frame, points) && !classifier.waiting());
 }
 } // namespace
 
@@ -102,6 +103,8 @@ int main(int argc, char** argv) {
     }
     assert(!allowCuda(Processor::Cpu) && !allowCuda(Processor::Integrated));
     assert(allowCuda(Processor::Auto) && allowCuda(Processor::Discrete));
+    assert(fmae::cpuInterval(.02) == .12 && fmae::cpuInterval(.2) == .24);
+    assert(fmae::cpuInterval(.5) == .96 && fmae::cpuInterval(30.) == .96);
     if (argc < 2) {
         std::cout << "FMAE routing policy only. Skipping inference without model fixtures.\n";
         return 0;

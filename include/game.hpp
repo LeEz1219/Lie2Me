@@ -6,7 +6,15 @@ namespace sl {
 class Game {
     // Equal intervals of observed time keep frame rate and missing data from
     // giving one cue a disproportionate influence on the reference distribution.
+    static constexpr double spacing = .2;
+    // Fifty samples start the meter and always represent the reference.
     static constexpr size_t samples = 50;
+    // The reference then grows to a minute and follows slow drift. It trails
+    // the present by up to 10 s so that a change is not at once its own norm.
+    static constexpr size_t longest = 300, delay = 50;
+    // A departure counts once it has lasted one second on the same side.
+    // Smoothed readings wander past a short reference in ordinary speech.
+    static constexpr size_t hold = 5;
     using Baseline = std::array<double, samples>;
     struct Reading {
         double points, change;
@@ -14,8 +22,8 @@ class Game {
     };
     struct Track {
         double t = -1, since = -1, observed = 0, variance = 0, fast = 0, base = 0;
-        size_t filled = 0;
-        Baseline calibration{};
+        size_t filled = 0, scored = 0;
+        deque<double> history;
         double center = 0, unit = 1;
         std::shared_ptr<const Baseline> baseline;
         void update(double t, double v);

@@ -121,7 +121,7 @@ The separate **Facial tension** bar tracks brow lowering together with lip press
 
 The **Lie Meter** starts next to the preview. Its switch clears the baseline when turned off. Use **Recalibrate** after a participant change. A dash means the measurements are unavailable, too old or still calibrating.
 
-* **Baseline change** starts after ten usable seconds. It ranks the size of a change in visible movement or voice pitch against 50 samples from that session. A reading at the 80th percentile means the change exceeded 40 samples after allowing for jitter.
+* **Baseline change** starts after ten usable seconds. It ranks the size of a change in visible movement or voice pitch against 50 samples of earlier behavior in that session. The comparison covers up to a minute and follows slow drift. A reading at the 80th percentile means the change exceeded 40 samples after allowing for jitter, and lasted at least a second.
 * **Scripted lie match** requires a practice profile for the same participant. Select **Set up scripted comparison** and enable comparison in **Practice lab**. Label known eight-second examples across sessions. In a new session, a suitable profile can show the percentile of the current match to deliberately false examples. The card also shows the vote counts and the separate baseline reading. See [Practice lab](REFERENCE.md) for the minimum data and checks.
 
 These ranks do not estimate the probability that a person lied. Movement and voice changes have many possible causes. The percentile readings clear at the end of the session and stay out of reports. Reports can include the separate practice votes when comparison is enabled.
@@ -140,7 +140,7 @@ After an Ubuntu build, the native executable is at `bin/lie2me`. The examples us
 
 Use Ctrl+C to finish live input. The CLI prints draft and final text to stderr. It writes the report to stdout unless you supply `--output`. Choose a fresh output name to avoid replacing a file. The CLI operates without the practice profile or live meter.
 
-Default file mode follows presentation timestamps. `--no-repair` disables replay. `--fast` processes a file once, suppresses draft work and waits for queue space when needed. Use this for complete offline analysis. `--no-pose-face`, `--no-lips` and `--no-asr` disable individual workers. `--meters-only` uses no trained models. See [earlier benchmarks](PERFORMANCE.md) for speed, memory and limitations.
+Default file mode follows presentation timestamps. Above 45 fps it analyzes an evenly spaced share of the frames, at least 24 per second. `--no-repair` disables replay. `--fast` processes every frame of a file once, suppresses draft work and waits for queue space when needed. Use this for complete offline analysis. A damaged section of a file is skipped and reported, and the rest is analyzed. `--no-pose-face`, `--no-lips` and `--no-asr` disable individual workers. `--meters-only` uses no trained models. See [earlier benchmarks](PERFORMANCE.md) for speed, memory and limitations.
 
 Use `--no-fmae` to keep face tracking and switch to MobileFaceNet. Set `LIE2ME_FMAE_CPU=1` to run FMAE on the CPU when troubleshooting a graphics driver.
 

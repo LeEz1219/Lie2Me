@@ -115,7 +115,7 @@ The gauge changes its meaning according to the available evidence. **Read the la
 
 | Reading | Computation | Example interpretation |
 | --- | --- | --- |
-| Baseline change | Each usable signal contributes 50 smoothed samples at 0.2-second intervals of observed time. The app compares the weighted magnitude of current deviations in either direction with the calibration values, allowing for jitter. | At the 90th percentile, 45 of 50 reference values were sufficiently lower. Reading a prompt during calibration and subsequently speaking can produce a high rank. |
+| Baseline change | Each usable signal contributes 50 smoothed samples of earlier behavior, from ten seconds at first to a trailing minute. The app compares the weighted magnitude of current deviations that have lasted a second, in either direction, with those values, allowing for jitter. | At the 90th percentile, 45 of 50 reference values were sufficiently lower. Reading a prompt during calibration and subsequently speaking can produce a high rank. |
 | Practice Lab vote | The app finds the five nearest earlier windows with comparable features and includes any ties at the fifth distance. It displays the fraction carrying a particular label. | A 60% vote for *stressed* can mean that three of five earlier windows carried that label. The participant can report feeling calm now. |
 | Scripted lie match | The app ranks the current *scripted false* vote among votes obtained when holding out earlier sessions. Lower votes count once and tied votes count half. | With 12 lower votes and four ties among 20 held-out windows, the rank is (12 + 2) / 20, or the 70th percentile. This conveys similarity to an exercise assignment. |
 

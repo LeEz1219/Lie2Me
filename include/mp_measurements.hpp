@@ -14,6 +14,7 @@ public:
     explicit Measurements(bool overlay = true, const std::filesystem::path& expressionModel = {});
     ~Measurements();
     fmae::Device useFmae(const std::filesystem::path& file, bool realtime, Processor processor = Processor::Auto);
+    void limitCpuCost();
     Json process(const Frame&, const FaceResult&, const PoseResult&, double poseAge = 0.);
 
 private:

@@ -76,6 +76,8 @@ class LipStream {
     // failed or skipped tracking. Unpaced processing waits for these marks.
     void mark(double t, const Json &result);
     void finish();
+    // Drop queued frames and phrases. finish() then returns without decoding them.
+    void abandon();
     std::string status() const;
     int dropped() const;
     int dropped_frames() const;
