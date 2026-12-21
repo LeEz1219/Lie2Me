@@ -30,6 +30,12 @@ else()
   # All executables share a runtime directory. Populate it before vcpkg's
   # post-link scans, even when building only a test or refreshing the SDK.
   file(GLOB inference_dlls CONFIGURE_DEPENDS "${INFERENCE_ROOT}/bin/*.dll")
+  if(NOT EXISTS "${INFERENCE_ROOT}/bin/ggml-cpu-haswell.dll")
+    # The app then silently uses the portable CPU module, which is several
+    # times slower for FMAE and can still pass the generous Windows limits.
+    message(WARNING "${INFERENCE_ROOT} has no ggml-cpu-haswell.dll. FMAE CPU inference will use "
+                    "the slow portable module. Rerun packaging/bootstrap-inference.py.")
+  endif()
   add_custom_target(stage_inference
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:lie2me>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${inference_dlls} "$<TARGET_FILE_DIR:lie2me>"

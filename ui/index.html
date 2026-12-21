@@ -45,6 +45,7 @@
 <div class="left" data-lane="left" data-empty="Drop here for the left column">
 <div class="card feed" data-card="feed">
 <div id="stage">
+<!-- Keep #portrait, #imagery and #standbyMask as siblings in this order. app.css shows the mask with a sibling selector. -->
 <canvas id="portrait" width="1440" height="800" aria-hidden="true" hidden></canvas>
 <div id="imagery" hidden><img id="image" alt="Analyzed video frame"><svg id="overlay" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 1000 1000"></svg></div>
 <img id="standbyMask" src="phosphor-mask.svg" alt="" draggable="false">

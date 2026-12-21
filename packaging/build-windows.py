@@ -71,6 +71,9 @@ def check_tools(env, skip_bootstrap, report):
             errors.append("Install the x64 Vulkan SDK or point VULKAN_SDK at its folder.")
     elif not (ROOT / "build/inference/lib/ggml.lib").is_file():
         errors.append("Run once without --skip-bootstrap to prepare the inference SDK.")
+    elif not (ROOT / "build/inference/bin/ggml-cpu-haswell.dll").is_file():
+        report("WARNING: The inference SDK predates the AVX2 CPU module. Expression analysis on the CPU "
+               "will be several times slower. Run once without --skip-bootstrap to refresh it.")
     return errors
 
 
