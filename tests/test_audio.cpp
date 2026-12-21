@@ -171,13 +171,17 @@ int main(int argc, char** argv) {
     try {
         test_measurements();
         test_segmenter();
+        // CMake selects the model directory. A partial download in the
+        // checkout must not override that choice or enable inference.
+        if (argc > 1) {
 #ifdef LIE2ME_QT
-        const std::filesystem::path models(app.arguments().value(1, "models").toStdU16String());
+            test_models(std::filesystem::path(app.arguments().at(1).toStdU16String()));
 #else
-        const std::filesystem::path models = argc > 1 ? argv[1] : "models";
+            test_models(argv[1]);
 #endif
-        if (argc > 1 || std::filesystem::exists(models / "whisper")) test_models(models);
-        else std::cout << "Model checks skipped. Supply a model directory to test inference.\n";
+        } else {
+            std::cout << "Model checks skipped. Supply a model directory to test inference.\n";
+        }
         std::cout << "Audio tests passed\n";
         return 0;
     } catch (const std::exception& e) {

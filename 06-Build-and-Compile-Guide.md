@@ -83,6 +83,28 @@ With all 15 assets verified, `./packaging/build-deb.sh` creates an amd64 Debian 
 
 ## Windows
 
+### First build from a local source folder
+
+Extract the entire Windows source archive into a short, writable location such as `C:\src`. If you already have a checkout containing [Build-Windows.cmd](Build-Windows.cmd), use it directly. Double-click **Build-Windows.cmd** to locate the x64 Visual Studio tools, check the prerequisites below and run the faster release build. The launcher downloads dependencies during the build. Install any missing tools using steps 1 and 3, then run it again. You can skip the clone command in step 2 if you have the source.
+
+To check the setup without downloading or compiling, run the following from PowerShell in the source folder.
+
+```powershell
+.\Build-Windows.cmd --check
+```
+
+The launcher looks for an MSVC kit under `C:\Qt` and a bootstrapped vcpkg beside the source folder, under `C:\src\vcpkg` or under `C:\vcpkg`. If you installed these elsewhere, set the paths in PowerShell and launch from the same window.
+
+```powershell
+$env:QT_ROOT_DIR = 'D:\Qt\6.10.2\msvc2022_64'
+$env:VCPKG_ROOT = 'D:\tools\vcpkg'
+.\Build-Windows.cmd
+```
+
+Open `build\windows\stage\bin\Lie2Me.exe` after the final `Built` line. A first build can pass without model weights. Follow step 5 to exercise inference and the installed UI. For the same release settings use `.\Build-Windows.cmd --skip-bootstrap --smoke` after collecting the models.
+
+Each launch replaces **windows-build.log** in the source folder. If it fails, save this file before retrying. The log includes local paths and tool output. Review it before sharing. For a manual build or to compile FFmpeg from source, use steps 1–4 below in a separate, fresh build tree.
+
 ### 1. Install prerequisites
 
 In **Settings → System → About**, check that the system type is x64. This build uses x64 native libraries and Microsoft's toolchain. Install the following from their publishers.
@@ -154,7 +176,7 @@ The [bootstrap helper](packaging/bootstrap-inference.py) verifies native wheel d
 start "" "build\windows\stage\bin\Lie2Me.exe"
 ```
 
-Keep the **entire** stage directory together. The executable needs DLLs, Qt platform plugins, the WebEngine subprocess, resources and UI files. Copying just the EXE will lose those dependencies.
+Keep the **entire** stage directory together. The executable needs DLLs, Qt platform plugins, the WebEngine subprocess, resources and UI files. Copying just the EXE will lose those dependencies. If a second PC reports a missing MSVCP140 or VCRUNTIME140 DLL, install the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) on that PC.
 
 ### 5. Verify with real model files
 
