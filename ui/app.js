@@ -571,7 +571,8 @@ on('freeze',async()=>{
 // Verify the real standby and running views on normal poll updates. The
 // offscreen browser can throttle interval timers during short recordings.
 let smokeLoading=false,smokeLive=false
-const standbyChecks={}
+const standbyChecks={processorDialog:false,processorOptions:false,processorAvailability:false,cameraAndMic:false,
+ camera:false,videoHidesMask:false,microphone:false,standbyGauge:false,standbyControls:false,standbyReading:false}
 const liveChecks={running:false,controls:false,layout:false,meter:false,expressions:false}
 function gaugeVisible(){
  const gauge=document.querySelector('#gamePanel .gauge')
@@ -678,8 +679,8 @@ async function checkSmoke(s){
   captions:s.captions.every(c=>!c.provisional),media:s.kinds.includes('audio')?s.captions.length>0:
    s.frames>0&&s.models.vision==='ready'&&s.models.expression==='ready'&&!!s.expression_device_name}
  const ok=Object.values(checks).every(Boolean)
- await call('smokeReport',{checks,phase,frames:s.frames,models:s.models,device:s.expression_device,errors:s.errors})
- window.webkit.messageHandlers.lie2me.postMessage(ok?'pass':'fail')
+ try{await call('smokeReport',{checks,phase,frames:s.frames,models:s.models,device:s.expression_device,errors:s.errors})}
+ finally{window.webkit.messageHandlers.lie2me.postMessage(ok?'pass':'fail')}
 }
 async function init(){
  info=await call('init')
