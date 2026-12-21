@@ -3,6 +3,11 @@
 #include "fmae.hpp"
 #include <condition_variable>
 #include <thread>
+#include <chrono>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 #include <onnxruntime_cxx_api.h>
 #include <algorithm>
 #include <cmath>
@@ -109,7 +114,8 @@ class LargeExpression {
     double submitted = -1, completed = -1, seen = -1;
     Scores latest{};
     uint64_t generation = 0;
-    bool pending = false;
+    bool pending = false, late = false;
+    double interval = .12;
     std::jthread worker;
 
     Scores infer(const std::vector<float>& data) {
@@ -118,6 +124,13 @@ class LargeExpression {
         return probabilities({raw[5], raw[2], raw[1], raw[3], raw[6], raw[4], raw[0]});
     }
     void run(std::stop_token stop) {
+#ifdef __linux__
+        // On a CPU this fills every core for most of a second, while tracking
+        // has a deadline for each frame. The inference threads that ggml
+        // starts from here inherit the lower priority.
+        if (device().processor == Processor::Cpu)
+            setpriority(PRIO_PROCESS, id_t(gettid()), 10);
+#endif
         std::vector<float> data(fmae::inputSize);
         std::unique_lock lock(mutex);
         while (cv.wait(lock, stop, [&] { return pending; }) && !stop.stop_requested()) {
@@ -139,7 +152,7 @@ class LargeExpression {
     }
     void invalidate() {
         ++generation;
-        pending = false;
+        pending = late = false;
         submitted = completed = seen = -1;
     }
 public:
@@ -149,16 +162,25 @@ public:
         if (realtime) worker = std::jthread([this](std::stop_token stop) { run(stop); });
     }
     fmae::Device device() const { return model.device(); }
+    void limitCpuCost() {
+        if (worker.joinable() || device().processor != Processor::Cpu)
+            return;
+        std::lock_guard lock(mutex);
+        const auto started = std::chrono::steady_clock::now();
+        infer(input);
+        interval = fmae::cpuInterval(std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+    }
     void reset() {
         std::lock_guard lock(mutex);
         invalidate();
     }
     std::optional<Scores> process(const Frame& frame, const Anchors& points) {
         std::lock_guard lock(mutex);
+        late = false;
         if (failure) std::rethrow_exception(failure);
         if (seen >= 0 && (frame.t <= seen || frame.t - seen > .25)) invalidate();
         seen = frame.t;
-        if (submitted < 0 || frame.t - submitted + 1e-6 >= .12) {
+        if (submitted < 0 || frame.t - submitted + 1e-6 >= interval) {
             if (!alignFace<true>(frame, points, input.data())) {
                 invalidate();
                 return {};
@@ -172,9 +194,11 @@ public:
                 smooth(latest, completed, infer(input), submitted);
             }
         }
-        if (completed < 0 || frame.t - completed > 1.5) return {};
+        late = completed < 0 || frame.t - completed > 1.5;
+        if (late) return {};
         return latest;
     }
+    bool waiting() const { return late; } // Same thread as process().
 };
 Ort::SessionOptions options() {
     Ort::SessionOptions opts;
@@ -219,7 +243,11 @@ fmae::Device ExpressionModel::useFmae(const std::filesystem::path& file, bool re
     impl_->large = std::make_unique<LargeExpression>(file, realtime, processor);
     return impl_->large->device();
 }
+void ExpressionModel::limitCpuCost() {
+    if (impl_->large) impl_->large->limitCpuCost();
+}
 bool ExpressionModel::usingFmae() const { return bool(impl_->large); }
+bool ExpressionModel::waiting() const { return impl_->large && impl_->large->waiting(); }
 void ExpressionModel::reset() {
     impl_->last = -1;
     if (impl_->large) impl_->large->reset();

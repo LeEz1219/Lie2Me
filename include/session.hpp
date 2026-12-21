@@ -15,6 +15,7 @@ struct Options {
         return it == modelRoots.end() ? models : it->second;
     }
     bool fast = false, english = false, repair = true, preview = false, game = false, print = false;
+    bool recovery = false; // The unpaced second pass over a file that lost work in playback.
     std::set<string> enabled = {"vision", "lips", "audio", "expression"};
     std::shared_ptr<ReferenceStore> refs;
 };
@@ -27,7 +28,9 @@ class Session {
     ~Session();
     void run();
     bool done() const;
-    void cancel();
+    // Stop taking input. Work already queued still finishes, so the last words
+    // of a live session are kept, unless the caller has no use for them.
+    void cancel(bool discard = false);
     Json state(bool full = false, const Json &poll = Json::object());
     Json action(string key, const Json &request);
 };

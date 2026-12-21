@@ -22,6 +22,10 @@ private:
 class ReferenceStore {
 public:
     explicit ReferenceStore(const std::filesystem::path& filename);
+    // Move an unreadable profile aside and start an empty one. Reports the new
+    // name of the old file. A file that cannot be read or moved still throws.
+    static std::shared_ptr<ReferenceStore> open(const std::filesystem::path& filename,
+                                                std::filesystem::path* damaged);
     Json status();
     Json add(const Json& features, const Json& labels, const std::string& uid);
     Json clear();

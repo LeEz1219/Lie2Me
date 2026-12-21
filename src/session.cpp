@@ -35,6 +35,11 @@ Json latency(const Json &rows, string field) {
 void chronological(Json &rows) {
     std::stable_sort(rows.begin(), rows.end(), [](auto &a, auto &b) { return a.at("start") < b.at("start"); });
 }
+constexpr auto videoLoad = "Some video frames were skipped under load.";
+constexpr auto audioLoad = "Some audio work was skipped under load.";
+constexpr auto lipLoad = "Visual speech processing fell behind. Some frames were skipped.";
+constexpr auto lateScores = "This processor was too slow to show expression scores during playback.";
+constexpr auto unconfirmed = "Unconfirmed drafts were removed from the final transcript.";
 void increment(Json &j, string key) { j[key] = j.value(key, 0) + 1; }
 Json uniqueCounts(const Json &captions) {
     Json counts = Json::object();
@@ -47,7 +52,7 @@ struct Session::Impl {
     Source src;
     Options cfg;
     std::recursive_mutex mu;
-    std::atomic_bool stop = false, complete = false;
+    std::atomic_bool stop = false, discard = false, complete = false;
     std::atomic<int> inputs = 0;
     string audioDevice;
     string phase = "starting", uid = uuid(), lipStatus;
@@ -59,6 +64,8 @@ struct Session::Impl {
          drops = {{"video", 0}, {"audio", 0}, {"lips", 0}}, gaps = {{"video", 0.}, {"audio", 0.}};
     int lostLips = 0, seq = 0, captionId = 0, revision = 0, cached = -1;
     int activityRevision = 0;
+    double lateExpression = 0, readyExpression = 0; // Seconds with a usable face.
+    bool videoEnded = false, audioEnded = false;
     Json video = Json::object(), audio = Json::object(), notices = Json::array(), errors = Json::array(),
          events = Json::array(), eventCounts = Json::object();
     Json skipped = Json::array(), skipCounts = Json::object(), notes = Json::array(), captions = Json::array(),
@@ -83,6 +90,8 @@ struct Session::Impl {
     Channel<std::pair<double, Json>> rq{1};
     Impl(Source s, Options o) : src(std::move(s)), cfg(std::move(o)) {
         gameRequested = cfg.game;
+        if (!cfg.fast && !src.live && src.vi >= 0 && (cfg.enabled.contains("vision") || cfg.enabled.contains("lips")))
+            src.stride = analysisStride(src.fps);
         if (cfg.game)
             meter = std::make_unique<Game>(src.vi >= 0);
     }
@@ -107,11 +116,15 @@ struct Session::Impl {
                            {"end", rnd(std::max(end, start), 5)},
                            {"reason", why}});
     }
-    void cancel() {
+    void cancel(bool now = false) {
+        // An unpaced run can have a minute of speech waiting. Nobody who
+        // stops it early is still listening for those captions.
+        if (now || cfg.fast)
+            discard = true;
         stop = true;
         std::lock_guard lock(mu);
         if (follow)
-            follow->cancel();
+            follow->cancel(true);
     }
     double clock() const {
         double t = !cfg.fast && phase == "running" ? now() - started : 0.;
@@ -119,11 +132,19 @@ struct Session::Impl {
             t = std::min(t, src.total);
         return std::max({inputA, inputV, t});
     }
+    // One track of a recording can be shorter than the other. Once it has
+    // played to its end, the session continues on the remaining track alone.
+    bool over(bool v) const {
+        return (v ? videoEnded : audioEnded) && clock() - (v ? inputV : inputA) > 1.;
+    }
+    bool uses(bool v) const {
+        return (v ? src.vi : src.ai) >= 0 && (!over(v) || over(!v) || (v ? src.ai : src.vi) < 0);
+    }
     bool stale(bool v) const {
-        return phase == "running" && !cfg.fast && (v ? src.vi : src.ai) >= 0 &&
+        return !over(v) && phase == "running" && !cfg.fast && (v ? src.vi : src.ai) >= 0 &&
                clock() - (v ? stats.vc : stats.ac) > 1.;
     }
-    double refTime() const { return stats.clock(src.vi >= 0, src.ai >= 0); }
+    double refTime() const { return stats.clock(uses(true), uses(false)); }
     void compare(bool force = false) {
         if (!snapshot)
             return;
@@ -131,7 +152,7 @@ struct Session::Impl {
         if (!force && t - lastReference < 1.)
             return;
         lastReference = t;
-        rq.send({rnd(t, 3), stats.features(src.vi >= 0, src.ai >= 0)}, false, true);
+        rq.send({rnd(t, 3), stats.features(uses(true), uses(false))}, false, true);
     }
     void refLoop() {
         std::pair<double, Json> query;
@@ -236,6 +257,8 @@ struct Session::Impl {
                 tracker = std::make_unique<Vision>(cfg.modelRoot(k), !cfg.fast, cfg.preview);
             if (k == "expression") {
                 auto device = tracker->useFmae(cfg.modelRoot(k) / catalog::expressionWeights, cfg.processor);
+                if (cfg.recovery)
+                    tracker->limitCpuCost();
                 std::lock_guard lock(mu);
                 expressionDevice = device;
                 if (device.processor == Processor::Cpu && cfg.processor != Processor::Auto &&
@@ -289,6 +312,9 @@ struct Session::Impl {
             releaseInferenceMemory();
         if (stop)
             return;
+        if (src.stride > 1)
+            warn("Analyzing " + str(src.fps / src.stride, 0) + " of " + str(src.fps, 0) +
+                 " frames per second to keep up with playback.");
         if (src.vi >= 0 && src.fps > 0 && src.fps < 20)
             warn("Low video frame rate. Fast movements may be missed.");
         if (cfg.refs) {
@@ -301,6 +327,11 @@ struct Session::Impl {
             }
             snapshot = cfg.refs->snapshot(uid);
         }
+    }
+    // Every face waits a moment for its first score. Losing more than a
+    // quarter of the scores means that inference cannot keep up.
+    bool scoresLate() const {
+        return lateExpression > 1.5 && lateExpression * 3 > readyExpression;
     }
     void tracked(const Image &image, Json r) {
         const double t = image->t;
@@ -323,6 +354,7 @@ struct Session::Impl {
         }
         r.erase("alignment");
         r.erase("lip_features");
+        const bool late = r.erase("expression_late") > 0;
         auto &sm = current;
         sm.clear();
         sm.reserve(8192);
@@ -342,6 +374,12 @@ struct Session::Impl {
         if (cfg.preview)
             frame = image;
         lipStatus = status;
+        if (late)
+            lateExpression += image->duration;
+        else if (r["scores"].contains("expression_joy"))
+            readyExpression += image->duration;
+        if (scoresLate())
+            warn(lateScores);
         stamps.push_back(now());
         if (stamps.size() > 50)
             stamps.pop_front();
@@ -362,6 +400,8 @@ struct Session::Impl {
         bool pair = cfg.fast && tracker && src.fps >= 20 && availableProcessors() >= 8;
         std::array<Image, 2> batch;
         while (vq.receive(batch[0])) {
+            if (discard)
+                continue;
             const int count = pair && vq.receive(batch[1]) ? 2 : 1;
             std::array<Json, 2> rows;
             try {
@@ -369,6 +409,9 @@ struct Session::Impl {
                     rows = tracker->processPair(*batch[0], *batch[1]);
                 else if (tracker)
                     rows[0] = tracker->process(*batch[0]);
+                std::lock_guard lock(mu);
+                if (tracker && models["vision"] == "error")
+                    models["vision"] = "ready"; // A single bad frame must not disable the meter for good.
             } catch (const std::exception &e) {
                 pair = false;
                 std::lock_guard lock(mu);
@@ -388,6 +431,8 @@ struct Session::Impl {
         }
         if (reader) {
             try {
+                if (discard)
+                    reader->abandon();
                 reader->finish();
                 std::lock_guard lock(mu);
                 drops["lips"] = reader->dropped();
@@ -405,6 +450,11 @@ struct Session::Impl {
     void audioLoop() {
         AudioChunk chunk;
         while (aq.receive(chunk)) {
+            if (discard) {
+                if (!chunk.provisional)
+                    skip("audio", chunk.start, chunk.end, "Stopped before decoding");
+                continue;
+            }
             try {
                 auto rows = asr->transcribe(chunk);
                 {
@@ -441,7 +491,7 @@ struct Session::Impl {
                 std::lock_guard lock(mu);
                 increment(drops, "audio");
                 skip("audio", a, b, "Decoder queue full");
-                warn("Some audio work was skipped under load.");
+                warn(audioLoad);
             }
         }
     }
@@ -505,7 +555,7 @@ struct Session::Impl {
                               std::lock_guard lock(mu);
                               increment(drops, "video");
                               skip("video", t, t + n, "Tracking queue full");
-                              warn("Some video frames were skipped under load.");
+                              warn(videoLoad);
                           }
                       },
                       [&](AudioBlock block) {
@@ -542,6 +592,9 @@ struct Session::Impl {
                       },
                       [&](string warning) { warn(std::move(warning)); }};
             feed.run(vid);
+            std::lock_guard lock(mu);
+            if (!src.live && !stop)
+                (vid ? videoEnded : audioEnded) = true;
         } catch (std::exception &e) {
             if (!stop)
                 warn(string(vid ? "Video" : "Audio") + " input failed. " + e.what(), true);
@@ -560,15 +613,21 @@ struct Session::Impl {
     void repair() {
         if (cfg.fast || !cfg.repair || src.live || stop || !errors.empty())
             return;
-        bool lost = std::any_of(drops.begin(), drops.end(), [](auto &n) { return n > 0; });
-        if (!lost && !std::any_of(captions.begin(), captions.end(),
-                                  [](auto &r) { return r.value("limited_tracking", false); }))
+        // Reprocess only the track that lost work. A dropped picture is no
+        // reason to transcribe again, nor a dropped phrase to track again.
+        const bool vid = drops["video"] > 0 || drops["lips"] > 0 || scoresLate() ||
+                         std::any_of(captions.begin(), captions.end(),
+                                     [](auto &r) { return r.value("limited_tracking", false); });
+        const bool aud = drops["audio"] > 0;
+        if (!vid && !aud)
             return;
         auto opts = cfg;
-        opts.fast = true;
+        opts.fast = opts.recovery = true;
         opts.preview = opts.game = opts.repair = opts.print = false;
         opts.refs.reset();
-        auto next = std::make_shared<Impl>(src, opts);
+        auto input = src;
+        input.select(vid, aud);
+        auto next = std::make_shared<Impl>(std::move(input), opts);
         {
             std::lock_guard lock(mu);
             if (stop)
@@ -592,10 +651,11 @@ struct Session::Impl {
             warn("Recovery cancelled. First pass retained.");
             return;
         }
-        bool ok = next->errors.empty() && next->inputs == inputs && next->stats.frames == inputs &&
-                  std::abs(next->stats.audioSeconds - stats.audioSeconds) <= .025;
+        const auto redone = [&](const string &track) { return track == "audio" ? aud : vid; };
+        bool ok = next->errors.empty() && (!vid || (next->inputs == inputs && next->stats.frames == inputs)) &&
+                  (!aud || std::abs(next->stats.audioSeconds - stats.audioSeconds) <= .025);
         for (auto &[k, v] : models.items())
-            if ((v == "ready" || v == "error") && next->models[k] != "ready")
+            if (redone(k) && (v == "ready" || v == "error") && next->models[k] != "ready")
                 ok = false;
         for (auto &n : next->drops)
             if (n != 0)
@@ -606,23 +666,51 @@ struct Session::Impl {
             return;
         }
         replay["status"] = "complete";
-        stats = std::move(next->stats);
-        events = std::move(next->events);
-        ++activityRevision;
-        eventCounts = std::move(next->eventCounts);
-        captions = std::move(next->captions);
-        for (auto &c : captions)
+        stats.replace(std::move(next->stats), vid, aud);
+        auto merge = [&](Json &rows, Json &fresh, const char *track) {
+            Json merged = Json::array();
+            for (auto &row : rows)
+                if (!redone(getstr(row, track)))
+                    merged.push_back(std::move(row));
+            for (auto &row : fresh)
+                merged.push_back(std::move(row));
+            chronological(merged);
+            rows = std::move(merged);
+        };
+        for (auto &c : next->captions)
             c["id"] = ++captionId;
+        merge(captions, next->captions, "source");
         ++revision;
-        skipped = std::move(next->skipped);
-        skipCounts = std::move(next->skipCounts);
-        drops = next->drops;
-        lostLips = next->lostLips;
-        notices = next->notices;
-        models = next->models;
-        expressionDevice = next->expressionDevice;
-        audioDevice = next->audioDevice;
-        lipStatus = next->lipStatus;
+        merge(skipped, next->skipped, "track");
+        Json counts = std::move(next->skipCounts);
+        for (auto &[k, n] : skipCounts.items())
+            if (!redone(k.starts_with("audio") ? "audio" : "video"))
+                counts[k] = n;
+        skipCounts = std::move(counts);
+        for (auto &[k, n] : drops.items())
+            if (redone(k))
+                n = next->drops[k];
+        for (auto &[k, state] : models.items())
+            if (redone(k))
+                state = next->models[k];
+        // These describe work that the second pass has now completed.
+        Json remaining = Json::array();
+        for (auto &n : notices)
+            if (!(vid && (n == videoLoad || n == lipLoad || n == lateScores)) && !(aud && n == audioLoad) && n != unconfirmed)
+                remaining.push_back(n);
+        notices = std::move(remaining);
+        for (auto &n : next->notices)
+            warn(n);
+        if (vid) {
+            events = std::move(next->events);
+            ++activityRevision;
+            eventCounts = std::move(next->eventCounts);
+            lostLips = next->lostLips;
+            expressionDevice = next->expressionDevice;
+            lipStatus = next->lipStatus;
+        }
+        if (aud)
+            audioDevice = next->audioDevice;
         warn("Reprocessed the file. Live captions and delays describe the first pass.");
     }
     void run() {
@@ -678,7 +766,7 @@ struct Session::Impl {
                                                       [](auto &c) { return c.value("provisional", false); }),
                                        captions.end());
                         ++revision;
-                        warn("Unconfirmed drafts were removed from the final transcript.");
+                        warn(unconfirmed);
                     }
                 }
                 {
@@ -730,6 +818,16 @@ struct Session::Impl {
             finish = rnd(now() - finishStart, 3);
         phase = !errors.empty() && stats.frames == 0 && stats.audioSeconds == 0 ? "failed" : "done";
         complete = true;
+    }
+    Json progress(int frames, double seconds) {
+        std::lock_guard lock(mu);
+        const double part = src.vi >= 0 ? double(inputs) / std::max(1, frames) : inputA / std::max(.1, seconds);
+        Json result = {{"progress", std::min(1., part)}};
+        // The first moments are dominated by queues filling up.
+        const double spent = phase == "running" ? now() - started : 0;
+        if (spent >= 3 && part >= .03 && part < 1)
+            result["remaining_seconds"] = rnd(spent * (1 - part) / part, 0);
+        return result;
     }
     void ack(const Json &request) {
         if (!request.contains("painted") || !request["painted"].is_number() || !request.contains("seen") ||
@@ -826,7 +924,7 @@ struct Session::Impl {
                     if (key != "skipped")
                         s["replay"][key] = value;
             if (follow)
-                s["replay"]["progress"] = double(follow->inputs) / std::max(1, inputs.load());
+                s["replay"].update(follow->progress(inputs, inputA));
         }
         if (complete) {
             s["caption_latency_seconds"] = latency(history, "ready_at");
@@ -847,9 +945,12 @@ struct Session::Impl {
             }
         } else {
             s["expired"] = expired;
-            s["video"] = has(expired, "video") ? Json{{"quality", "Waiting for fresh video"}} : video;
-            s["audio"] = has(expired, "audio") ? Json::object() : audio;
-            s["wave"] = has(expired, "audio") ? Json::array() : Json(wave);
+            const bool noVideo = has(expired, "video"), noAudio = has(expired, "audio") || over(false);
+            s["video"] = over(true) ? Json{{"quality", "The video track has ended"}}
+                         : noVideo  ? Json{{"quality", "Waiting for fresh video"}}
+                                    : video;
+            s["audio"] = noAudio ? Json::object() : audio;
+            s["wave"] = noAudio ? Json::array() : Json(wave);
             s["seq"] = seq;
             s["game_enabled"] = bool(meter);
             s["game"] = nullptr;
@@ -912,7 +1013,7 @@ struct Session::Impl {
         } else if (key == "freeze") {
             if (!cfg.refs || stale(true) || stale(false) || phase == "starting")
                 throw runtime_error("Need fresh observations with Practice Lab enabled.");
-            auto features = stats.features(src.vi >= 0, src.ai >= 0);
+            auto features = stats.features(uses(true), uses(false));
             if (features.is_null() || refTime() - lastSave < 7.99999)
                 throw runtime_error("Need eight new seconds of steady observations.");
             held = features;
@@ -944,7 +1045,7 @@ Session::Session(Source s, Options o) : impl(std::make_unique<Impl>(std::move(s)
 Session::~Session() = default;
 void Session::run() { impl->run(); }
 bool Session::done() const { return impl->complete; }
-void Session::cancel() { impl->cancel(); }
+void Session::cancel(bool discard) { impl->cancel(discard); }
 Json Session::state(bool full, const Json &req) { return impl->state(full, req); }
 Json Session::action(string key, const Json &req) { return impl->action(std::move(key), req); }
 } // namespace sl

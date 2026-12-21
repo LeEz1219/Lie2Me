@@ -5,25 +5,33 @@
 #include "fmae.hpp"
 #include "settings.hpp"
 #include "model_manager.hpp"
+#include "instance_lock.hpp"
 
 namespace sl {
 // Each native host serializes these actions on one worker.
 struct DesktopApp {
     fs::path home, file, exported;
+    InstanceLock lock; // Taken before anything in the profile is read.
     Options defaults;
     ModelManager manager;
+    fs::path damagedPractice;
     std::shared_ptr<ReferenceStore> refs;
     std::shared_ptr<Session> session;
     std::jthread runner;
     bool smoke = false;
+    // Read by the window's own thread when the user closes it.
+    std::atomic_bool unsaved{false};
     ~DesktopApp() {
         if (session)
-            session->cancel();
+            session->cancel(true);
     }
     DesktopApp(const fs::path &root, fs::path h, fs::path f, Options o, bool test)
-        : home(std::move(h)), file(std::move(f)), defaults(std::move(o)),
+        : home(std::move(h)), file(std::move(f)), lock(home / "instance.lock"), defaults(std::move(o)),
           manager(root / "models", defaults.models, home),
-          refs(std::make_shared<ReferenceStore>(home / "practice.json")), smoke(test) {}
+          refs(ReferenceStore::open(home / "practice.json", &damagedPractice)), smoke(test) {
+        if (lock.held())
+            manager.maintain();
+    }
     static void showFolder(const fs::path &path);
     Json fileinfo() {
         if (file.empty())
@@ -43,6 +51,7 @@ struct DesktopApp {
         }
         if (key == "init") {
             const auto preferences = settings::load(home / "settings.json");
+            const auto damaged = std::exchange(damagedPractice, {});
             return {{"appName", appName},
                     {"processor", preferences.at("processor")},
                     {"graphics", graphicsInventory()},
@@ -52,6 +61,7 @@ struct DesktopApp {
                     {"modelState", manager.action("modelStatus")},
                     {"devices", smoke ? Json{{"cameras", Json::array()}, {"mics", Json::array()}} : devices()},
                     {"file", fileinfo()},
+                    {"damagedPractice", damaged.empty() ? Json() : Json(pathUtf8(damaged.filename()))},
                     {"practice", refs->status()},
                     {"reports", pathUtf8(home / "reports")},
                     {"smoke", smoke}};
@@ -95,6 +105,7 @@ struct DesktopApp {
             if (runner.joinable())
                 runner.join();
             session.reset();
+            unsaved = false;
             exported.clear();
             return Json::object();
         }
@@ -123,6 +134,7 @@ struct DesktopApp {
             }
             exported.clear();
             session = std::make_shared<Session>(source, cfg);
+            unsaved = true;
             runner = std::jthread([s = session] { s->run(); });
             return {{"ok", true}};
         }
@@ -130,13 +142,17 @@ struct DesktopApp {
             throw runtime_error("Start a session first.");
         if (key == "export") {
             exported = export_bundle(session->state(true), home / "reports");
+            unsaved = false;
             return {{"folder", pathUtf8(exported)}};
         }
         if (key == "show" && !exported.empty()) {
             showFolder(exported);
             return Json::object();
         }
-        return session->action(key, req);
+        auto result = session->action(key, req);
+        if (key == "note")
+            unsaved = true;
+        return result;
     }
 };
 } // namespace sl

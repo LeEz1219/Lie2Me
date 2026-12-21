@@ -201,8 +201,15 @@ End a live session with Ctrl+C. Captions are hypotheses. Lie Meter Experimental 
     }
     if (!options.enabled.empty())
         configureInferenceMemory();
-    if (input.empty() && !live)
-        return desktop(root, home, initial, options, smoke);
+    if (input.empty() && !live) {
+        try {
+            return desktop(root, home, initial, options, smoke);
+        } catch (const std::exception &e) {
+            if (!smoke)
+                desktopError(e.what());
+            throw;
+        }
+    }
     if (!input.empty() && !output.empty() && fs::exists(output) && fs::equivalent(output, input))
         throw runtime_error("Output must differ from input.");
     Source src = live ? capture(video ? camera : "", audio ? mic : "") : probe(input);

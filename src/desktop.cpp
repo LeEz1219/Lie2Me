@@ -10,6 +10,11 @@ void *gtk_window_new(int);
 void *gtk_file_chooser_native_new(const char *, void *, int, const char *, const char *);
 int gtk_native_dialog_run(void *);
 char *gtk_file_chooser_get_filename(void *);
+void *gtk_message_dialog_new(void *, int, int, int, const char *, ...);
+void gtk_message_dialog_format_secondary_text(void *, const char *, ...);
+void *gtk_dialog_add_button(void *, const char *, int);
+void gtk_dialog_set_default_response(void *, int);
+int gtk_dialog_run(void *);
 void gtk_widget_realize(void *);
 void gtk_window_set_title(void *, const char *);
 gboolean gtk_window_set_icon_from_file(void *, const char *, GError **);
@@ -54,6 +59,8 @@ struct Bridge {
     string uri;
     void *parent = nullptr;
     bool smokeOK = false;
+    deque<double> crashes;
+    string fatal;
     struct Call {
         string request, response, error;
         fs::path selected;
@@ -152,6 +159,36 @@ struct Bridge {
         self->cv.notify_all();
         return true;
     }
+    // The session lives in this process. Losing the page must not lose it.
+    static void restore(void *view, int, gpointer data) {
+        auto self = static_cast<Bridge *>(data);
+        const double at = now();
+        self->crashes.push_back(at);
+        while (self->crashes.front() < at - 60)
+            self->crashes.pop_front();
+        if (self->app.smoke || self->crashes.size() >= 3) {
+            self->fatal = "The window keeps failing to load. Restart Lie2Me, or reinstall it if this continues.";
+            gtk_main_quit();
+        } else
+            webkit_web_view_load_uri(view, self->uri.c_str());
+    }
+    static gboolean close(void *window, void *, gpointer data) {
+        if (static_cast<Bridge *>(data)->app.unsaved) {
+            constexpr int modal = 1, warning = 1, noButtons = 0, leave = -5, stay = -6;
+            auto dialog = gtk_message_dialog_new(window, modal, warning, noButtons, "Close without exporting?");
+            gtk_message_dialog_format_secondary_text(
+                dialog, "This session has not been exported. Closing Lie2Me discards its results.");
+            gtk_dialog_add_button(dialog, "Keep open", stay);
+            gtk_dialog_add_button(dialog, "Close", leave);
+            gtk_dialog_set_default_response(dialog, stay);
+            const int answer = gtk_dialog_run(dialog);
+            gtk_widget_destroy(dialog);
+            if (answer != leave)
+                return true;
+        }
+        gtk_main_quit();
+        return true;
+    }
     static gboolean decide(void *, void *decision, int type, gpointer data) {
         if (type == 0) {
             auto action = webkit_navigation_policy_decision_get_navigation_action(decision);
@@ -165,6 +202,16 @@ struct Bridge {
     }
 };
 } // namespace
+void desktopError(const string &message) {
+    if (!gtk_init_check(nullptr, nullptr))
+        return;
+    constexpr int error = 3, closeButton = 2;
+    auto dialog = gtk_message_dialog_new(nullptr, 0, error, closeButton, "%s", "Lie2Me couldn’t open");
+    gtk_message_dialog_format_secondary_text(dialog, "%s", message.c_str());
+    gtk_window_set_title(dialog, appName);
+    gtk_dialog_run(dialog);
+    gtk_widget_destroy(dialog);
+}
 int desktop(const fs::path &root, const fs::path &home, const fs::path &initial, Options opts, bool smoke) {
     g_set_prgname("lie2me");
     g_set_application_name(appName);
@@ -201,13 +248,8 @@ int desktop(const fs::path &root, const fs::path &home, const fs::path &initial,
     if (!webkit_user_content_manager_register_script_message_handler_with_reply(manager, "lie2me", nullptr))
         throw runtime_error("Desktop bridge unavailable.");
     g_signal_connect(view, "decide-policy", G_CALLBACK(Bridge::decide), &bridge);
-    g_signal_connect(view, "web-process-terminated", G_CALLBACK(+[](void *, int, void *) { gtk_main_quit(); }),
-                     nullptr);
-    g_signal_connect(window, "delete-event", G_CALLBACK(+[](void *, void *, void *) -> gboolean {
-                         gtk_main_quit();
-                         return true;
-                     }),
-                     nullptr);
+    g_signal_connect(view, "web-process-terminated", G_CALLBACK(Bridge::restore), &bridge);
+    g_signal_connect(window, "delete-event", G_CALLBACK(Bridge::close), &bridge);
     gtk_container_add(window, view);
     if (smoke) {
         // Realize a native window but never show it on the user's desktop.
@@ -230,6 +272,8 @@ int desktop(const fs::path &root, const fs::path &home, const fs::path &initial,
         std::cerr << (bridge.smokeOK ? "Native desktop smoke passed." : "Desktop smoke failed.") << "\n";
         return bridge.smokeOK ? 0 : 1;
     }
+    if (!bridge.fatal.empty())
+        throw runtime_error(bridge.fatal);
     return 0;
 }
 } // namespace sl

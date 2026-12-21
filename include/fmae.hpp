@@ -14,6 +14,13 @@ struct Device {
     std::string type, name;
     Processor processor = Processor::Cpu;
 };
+// Media time between inferences that lets one take about as long as the video
+// it stands for. Steps of two keep repeated runs on a computer comparable.
+constexpr double cpuInterval(double secondsPerInference) {
+    double step = .12;
+    while (step < .9 && step < secondsPerInference) step *= 2;
+    return step;
+}
 std::vector<Device> graphicsDevices();
 bool cpuOverride();
 

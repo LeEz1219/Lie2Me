@@ -5,6 +5,7 @@
 #include "game.hpp"
 #include "export.hpp"
 #include "settings.hpp"
+#include "instance_lock.hpp"
 #include <cassert>
 #include <chrono>
 using namespace sl;
@@ -167,6 +168,73 @@ void game() {
         noise.audio(i / 10., {{"pitch_hz", 150. + (i % 2) * .02}, {"speech",true}});
     assert(noise.state(12.)["change_percentile"] == 0.);
 }
+void separateTracks() {
+    Stats first, second;
+    for (int i = 0; i < 20; ++i) {
+        first.audio(i / 10., .1, {{"level", .2}, {"active", true}});
+        second.audio(i / 10., .1, {{"level", .9}, {"active", false}});
+        if (i < 10)
+            first.video(i / 10., .1, {{"scores", {{"smile", .1}}}});
+        second.video(i / 10., .1, {{"scores", {{"smile", .5}}}});
+    }
+    auto merged = first;
+    merged.replace(Stats(second), true, false);
+    auto s = merged.summary();
+    assert(s["frames"] == 20 && s["metrics"]["smile"]["mean"] == .5 && s["metrics"]["level"]["mean"] == .2);
+    assert(s["active_seconds"] == 2. && s["video_seconds"] == 2. && merged.timeline().size() == 2);
+    assert(merged.timeline()[1]["smile"] == .5 && merged.timeline()[1]["level"] == .2);
+    merged = first;
+    merged.replace(Stats(second), false, true);
+    s = merged.summary();
+    assert(s["frames"] == 10 && s["metrics"]["level"]["mean"] == .9 && s["active_seconds"] == 0.);
+}
+void instanceLock() {
+#ifndef _WIN32
+    Temp tmp;
+    const auto file = tmp.dir / "profile" / "instance.lock";
+    auto first = std::make_unique<InstanceLock>(file);
+    assert(first->held());
+    bool refused = false;
+    try {
+        InstanceLock second(file);
+    } catch (const runtime_error &) {
+        refused = true;
+    }
+    assert(refused);
+    first.reset();
+    assert(InstanceLock(file).held());
+#endif
+}
+// Sound that outlasts the picture, as in many edited clips.
+void shorterTrack() {
+    Temp tmp;
+    const auto file = tmp.dir / "short picture.mkv";
+    run_command({"ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x80:r=25:d=1", "-f", "lavfi", "-i",
+                 "sine=frequency=220:sample_rate=16000:duration=10", "-c:v", "ffv1", "-c:a", "pcm_s16le",
+                 pathUtf8(file)});
+    Options opts;
+    opts.enabled.clear();
+    opts.fast = true;
+    opts.models = tmp.dir;
+    opts.refs = std::make_shared<ReferenceStore>(tmp.dir / "practice.json");
+    Session s(probe(file), opts);
+    s.run();
+    assert(s.action("freeze", Json::object())["end"] == 10.);
+    assert(s.action("save", {{"labels", {{"calm", true}}}})["total"] == 1);
+    opts.fast = false;
+    Session paced(probe(file), opts);
+    std::jthread runner([&] { paced.run(); });
+    const double until = now() + 6;
+    while (now() < until && paced.state()["duration"] < 2.6)
+        std::this_thread::sleep_for(20ms);
+    const auto view = paced.state();
+    assert(view["phase"] == "running" && view["expired"].empty());
+    assert(view["video"]["quality"] == "The video track has ended" && view["audio"].contains("level"));
+    const double asked = now();
+    paced.cancel(true);
+    runner.join();
+    assert(now() - asked < 2 && paced.state(true)["errors"].empty());
+}
 void channelLimits() {
     using detail::Channel;
     using detail::Image;
@@ -326,6 +394,9 @@ int main() {
     desktopSettings();
     weights();
     game();
+    separateTracks();
+    instanceLock();
+    shorterTrack();
     channelLimits();
     session();
     std::cout << "Session, timing, game, practice and private exports passed.\n";

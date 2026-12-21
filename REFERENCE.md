@@ -25,7 +25,9 @@ is lying. The scripted false label describes the assignment in an exercise.
 ## Reading results
 
 Only windows with the exact same measurement names are compared. Each feature
-is scaled by its observed standard deviation with a small lower bound.
+is scaled by its observed standard deviation, or by 0.02 when that is
+smaller (0.15 for the variability of the active flag). A single short
+pause therefore does not put a window out of range.
 Lie2Me uses the five closest examples by root-mean-square standardized
 distance and includes every tie at the boundary. The displayed count may
 therefore exceed five.

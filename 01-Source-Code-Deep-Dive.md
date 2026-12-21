@@ -69,7 +69,7 @@ The desktop owns the active session and reference store. Inference workers own m
 
 ## Time, buffering and recovery
 
-[FFmpeg's send and receive API](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html) separates input packets from output frames. One packet need not yield one frame. The decoder handles buffering and draining, turns presentation times into a local time axis, converts images and resamples audio. File input can be replayed. A live device cannot reproduce an observation already lost. That difference determines queue behavior.
+[FFmpeg's send and receive API](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html) separates input packets from output frames. One packet need not yield one frame. The decoder handles buffering and draining, turns presentation times into a local time axis, converts images and resamples audio. A packet that cannot be decoded in a file is skipped, counted and reported, and later packets are still used. A live device stops instead. File input can be replayed. A live device cannot reproduce an observation already lost. That difference determines queue behavior.
 
 | Channel | Capacity and policy | Consequence |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ For the frame queue, let `n` be occupancy under its lock. Admission beyond three
 
 [Session::Impl::veto](src/session.cpp) records a conflict time when multiple subjects invalidate a visual interval. A conflicting visual cue that was already visible can be removed, its history marked withdrawn and a final interval counted as skipped. Pollers need a revision number because the list may shrink. Counting rows delivered to the UI would overstate retained captions.
 
-The recovery pass is conditional. Fast, live, stopped, explicitly unrepaired and errored sessions bypass it. A dropped item or a caption with limited tracking can trigger replay. A second, fast session suppresses preview, game feedback, practice comparison and recursive repair. The original records remain until the candidate passes frame count, audio duration (25 ms tolerance), model readiness, error and drop checks. A canceled or incomplete recovery leaves the first pass in place. Full coverage means the engine processed the observations, without establishing that every label was correct.
+The recovery pass is conditional. Fast, live, stopped, explicitly unrepaired and errored sessions bypass it. A dropped item, a caption with limited tracking or expression scores that arrive too late can trigger replay. Only the affected track is decoded again, and its results are merged with the untouched track. On a CPU the replay spaces expression inference 0.12–0.96 seconds apart, in proportion to its measured cost. Stopping any unpaced session discards queued work. A second, fast session suppresses preview, game feedback, practice comparison and recursive repair. The original records remain until the candidate passes frame count, audio duration (25 ms tolerance), model readiness, error and drop checks. A canceled or incomplete recovery leaves the first pass in place. Full coverage means the engine processed the observations, without establishing that every label was correct.
 
 ## How model updates work
 

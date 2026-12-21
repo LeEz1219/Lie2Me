@@ -140,7 +140,7 @@ After an Ubuntu build, the native executable is at `bin/lie2me`. The examples us
 
 Use Ctrl+C to finish live input. The CLI prints draft and final text to stderr. It writes the report to stdout unless you supply `--output`. Choose a fresh output name to avoid replacing a file. The CLI operates without the practice profile or live meter.
 
-Default file mode follows presentation timestamps. `--no-repair` disables replay. `--fast` processes a file once, suppresses draft work and waits for queue space when needed. Use this for complete offline analysis. `--no-pose-face`, `--no-lips` and `--no-asr` disable individual workers. `--meters-only` uses no trained models. See [earlier benchmarks](PERFORMANCE.md) for speed, memory and limitations.
+Default file mode follows presentation timestamps. Above 45 fps it analyzes an evenly spaced share of the frames, at least 24 per second. `--no-repair` disables replay. `--fast` processes every frame of a file once, suppresses draft work and waits for queue space when needed. Use this for complete offline analysis. A damaged section of a file is skipped and reported, and the rest is analyzed. `--no-pose-face`, `--no-lips` and `--no-asr` disable individual workers. `--meters-only` uses no trained models. See [earlier benchmarks](PERFORMANCE.md) for speed, memory and limitations.
 
 Use `--no-fmae` to keep face tracking and switch to MobileFaceNet. Set `LIE2ME_FMAE_CPU=1` to run FMAE on the CPU when troubleshooting a graphics driver.
 

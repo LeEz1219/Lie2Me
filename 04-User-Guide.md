@@ -257,7 +257,7 @@ If the scripted comparison is unavailable, the meter can continue to show baseli
 ## 7. Finish and review the session
 
 1. Click **End session** or let a complete file finish. Wait through **Finishing** while remaining work is processed. Captions can still change.
-2. If **Recovering** appears, the app is reprocessing the original file after missed work or limited tracking. Leave the file in place. **Cancel recovery** keeps the first pass. A successful recovery can replace final measurements, events and captions. The live caption history, delays and practice history still describe the first pass. Live camera and microphone losses cannot be replayed.
+2. If **Recovering** appears, the app is reprocessing the original file after missed work, limited tracking or expression scores that arrived too late for playback. It repeats only the track that needs it, shows an estimate of the time left and, on a CPU, scores expressions up to about once per second. Leave the file in place. **Cancel recovery** keeps the first pass. A successful recovery can replace final measurements, events and captions. The live caption history, delays and practice history still describe the first pass. Live camera and microphone losses cannot be replayed.
 3. Read any warning or failure message before interpreting **Session summary**. Use **Earlier** and **Later** to browse a finished caption track longer than 60 entries.
 4. Review the following measures in order. Look at coverage before comparing averages.
 
@@ -293,7 +293,7 @@ Click **Export report** on the completed session, wait for **Saved to**, then cl
 
 Raw camera and microphone streams are not saved by the desktop. Exports contain no source media or meter percentiles. A transcript, note, movement summary or practice match can still reveal sensitive information. Check each file before sharing it.
 
-The default profile is `~/Lie2Me/` on Ubuntu and macOS, or `%USERPROFILE%\Lie2Me\` on Windows. It contains `reports/`, preferences in `settings.json`, model selections in `models.json`, downloaded model packs when needed and optional examples in `practice.json`. These local files are unencrypted. Use one running instance per profile. For different participants, use separate operating system accounts or set `LIE2ME_HOME` to a different private directory before launching each instance.
+The default profile is `~/Lie2Me/` on Ubuntu and macOS, or `%USERPROFILE%\Lie2Me\` on Windows. It contains `reports/`, preferences in `settings.json`, model selections in `models.json`, downloaded model packs when needed and optional examples in `practice.json`. These local files are unencrypted. Lie2Me opens one window per profile, because a second one could overwrite practice examples. If `practice.json` cannot be read, the app keeps it under a new name beginning with `practice-damaged` and starts an empty profile. For different participants, use separate operating system accounts or set `LIE2ME_HOME` to a different private directory before launching each instance.
 
 To clear practice data, finish the session, open **Practice lab**, click **Delete local examples** and confirm **Delete**. This removes the current profile's saved examples. Existing reports remain where you exported them. Delete unwanted report folders separately.
 
