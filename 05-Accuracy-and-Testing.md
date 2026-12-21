@@ -103,7 +103,7 @@ Undefined ratios are `null`. Report per-label and pooled counts. For example, 8 
 
 ### Baseline, Practice Lab and scripted comparison
 
-**Baseline change** in [game.cpp](src/game.cpp) uses the first 50 smoothed samples per usable signal, one per 0.2 seconds of observed time. Lip press, brow lowering, head turn, hand and torso motion, blink rate and voiced pitch can become ready at different times. For the current usable set, let $W$ be total cue weight, $m$ the weighted sum of absolute scaled departures from the calibration means, and $b_j$ the same sum for calibration index $j$. The rank is
+**Baseline change** in [game.cpp](src/game.cpp) uses 50 smoothed samples per usable signal. They cover the first ten seconds of observed time, then up to a minute that trails the present by at most ten seconds. Lip press, brow lowering, head turn, hand and torso motion, blink rate and voiced pitch can become ready at different times. For the current usable set, let $W$ be total cue weight, $m$ the weighted sum of absolute scaled departures from the reference means, each taken as its smallest value on one side over the last second, and $b_j$ the sum of unheld departures for reference index $j$. The rank is
 
 $$
 \frac{100}{50}\sum_{j=1}^{50}\mathbf{1}[b_j+0.025W \lt m].

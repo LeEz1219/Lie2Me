@@ -80,10 +80,12 @@ range** means the current measurements are too far from the saved examples.
 **Review practice results** opens the checks on earlier sessions. Choose
 **New session** before enabling comparison again after a session ends.
 
-**Baseline change** uses the first ten usable seconds of each signal,
-with 50 samples spaced every 0.2 seconds of observed time. The score
-combines the size of smoothed departures in either direction relative
-to each signal's calibration mean and scale. It compares only signals
+**Baseline change** starts after the first ten usable seconds of each
+signal. The reference then grows to a minute and trails the present by
+up to ten seconds. It is always reduced to 50 evenly spaced samples. The
+score combines the size of smoothed departures in either direction
+relative to each signal's reference mean and scale. A departure counts
+only as far as it has lasted for a second on the same side. It compares only signals
 that are calibrated and currently usable. Small differences within
 a jitter margin count as ties and do not raise this rank. Still, clear
 input can read zero. Missing or stale input displays a dash. Reset the

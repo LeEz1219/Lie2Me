@@ -168,6 +168,37 @@ void game() {
         noise.audio(i / 10., {{"pitch_hz", 150. + (i % 2) * .02}, {"speech",true}});
     assert(noise.state(12.)["change_percentile"] == 0.);
 }
+void meterStability() {
+    auto speak = [](Game &m, double from, double to, auto pitch) {
+        for (int i = int(std::lround(from * 10)); i < int(std::lround(to * 10)); ++i)
+            m.audio(i / 10., {{"pitch_hz", pitch(i / 10.)}, {"speech", true}});
+    };
+    // Ordinary intonation. The first ten seconds are flatter than the rest.
+    auto natural = [](double t) { return 150. + (t < 10 ? 4. : 12.) * std::sin(t * .9) + 6. * std::sin(t * 2.3); };
+    Game calm(false);
+    int high = 0, readings = 0;
+    for (int s = 0; s < 120; ++s) {
+        speak(calm, s, s + 1, natural);
+        const auto rank = calm.state(s + .9)["change_percentile"];
+        if (s >= 40 && rank.is_number()) {
+            ++readings;
+            high += rank >= 95.;
+        }
+    }
+    assert(readings == 80 && high <= 8);
+    // A real departure that lasts still reaches the top, then becomes the norm.
+    speak(calm, 120, 125, [&](double t) { return natural(t) + 60; });
+    assert(calm.state(124.9)["change_percentile"] >= 95.);
+    speak(calm, 125, 240, [&](double t) { return natural(t) + 60; });
+    assert(calm.state(239.9)["change_percentile"] < 95.);
+    // A change must last a second on the same side.
+    Game blip(false);
+    speak(blip, 0, 20, [](double) { return 150.; });
+    speak(blip, 20, 20.5, [](double) { return 260.; });
+    assert(blip.state(20.4)["change_percentile"] == 0.);
+    speak(blip, 20.5, 22.5, [](double) { return 260.; });
+    assert(blip.state(22.4)["change_percentile"] == 100.);
+}
 void separateTracks() {
     Stats first, second;
     for (int i = 0; i < 20; ++i) {
@@ -394,6 +425,7 @@ int main() {
     desktopSettings();
     weights();
     game();
+    meterStability();
     separateTracks();
     instanceLock();
     shorterTrack();

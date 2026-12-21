@@ -157,7 +157,7 @@ The dial appears during the round. The switch controls this card independently o
 | Display | How to read it |
 | --- | --- |
 | **Calibrating** | The app is collecting ten usable seconds. Pauses in tracking or intervals without a clear pitch can lengthen the wait. |
-| **Baseline change** | The app compares the size of current changes with 50 samples taken during calibration. Changes in either direction count. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
+| **Baseline change** | The app compares the size of current changes with 50 samples of your earlier behavior, starting with calibration and extending to the last minute. Changes in either direction count once they have lasted a second. A lasting change slowly becomes part of the reference. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
 | **Using** and **Most changed** | The first line identifies available signals. The second highlights up to three changes contributing most strongly. The mix can include lip press, lowered brows, head turn, hand or torso motion, blink rate and voice pitch. |
 | **Near your usual range** | The contributing signals are close to the starting reference. A measured zero is possible. |
 | **Scripted lie match** | The main dial now ranks resemblance to earlier scripted examples. Read the nearby vote count and the smaller **Baseline change** line separately. See the [game instructions](#6-play-the-scripted-comparison-game). |

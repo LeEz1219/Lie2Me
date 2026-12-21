@@ -121,7 +121,7 @@ The separate **Facial tension** bar tracks brow lowering together with lip press
 
 The **Lie Meter** starts next to the preview. Its switch clears the baseline when turned off. Use **Recalibrate** after a participant change. A dash means the measurements are unavailable, too old or still calibrating.
 
-* **Baseline change** starts after ten usable seconds. It ranks the size of a change in visible movement or voice pitch against 50 samples from that session. A reading at the 80th percentile means the change exceeded 40 samples after allowing for jitter.
+* **Baseline change** starts after ten usable seconds. It ranks the size of a change in visible movement or voice pitch against 50 samples of earlier behavior in that session. The comparison covers up to a minute and follows slow drift. A reading at the 80th percentile means the change exceeded 40 samples after allowing for jitter, and lasted at least a second.
 * **Scripted lie match** requires a practice profile for the same participant. Select **Set up scripted comparison** and enable comparison in **Practice lab**. Label known eight-second examples across sessions. In a new session, a suitable profile can show the percentile of the current match to deliberately false examples. The card also shows the vote counts and the separate baseline reading. See [Practice lab](REFERENCE.md) for the minimum data and checks.
 
 These ranks do not estimate the probability that a person lied. Movement and voice changes have many possible causes. The percentile readings clear at the end of the session and stay out of reports. Reports can include the separate practice votes when comparison is enabled.
