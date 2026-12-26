@@ -7,9 +7,12 @@ namespace sl {
 // All fitting happens before capture. Each active session sees a fixed profile.
 class ReferenceSnapshot {
 public:
-    // The optional percentile is transient. Ordinary estimates still contain
+    // The optional match is transient. Ordinary estimates still contain
     // just the label counts and the held-out validation summary.
-    Json estimate(const Json& features, Json* scriptedRank = nullptr) const;
+    // The scripted label is judged on measurements relative to the session's
+    // own norm. Every other label may describe a whole session, so those use
+    // the plain features.
+    Json estimate(const Json& features, Json* scriptedMatch = nullptr, const Json& relative = nullptr) const;
 
 private:
     friend class ReferenceStore;
@@ -27,7 +30,7 @@ public:
     static std::shared_ptr<ReferenceStore> open(const std::filesystem::path& filename,
                                                 std::filesystem::path* damaged);
     Json status();
-    Json add(const Json& features, const Json& labels, const std::string& uid);
+    Json add(const Json& features, const Json& labels, const std::string& uid, const Json& relative = nullptr);
     Json clear();
     std::shared_ptr<ReferenceSnapshot> snapshot(const std::string& uid = {});
 

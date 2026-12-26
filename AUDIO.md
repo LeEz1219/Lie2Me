@@ -15,7 +15,9 @@ lip reading. A voice off camera can still produce audio captions.
   inference sets the gate warning and switches to a −52 dBFS level threshold.
   Noise can trigger the fallback. Level, clipping and periodicity are acoustic
   measurements. Pitch is reported only for a sufficiently clear periodic peak
-  between 65 and 500 Hz. It can follow a musical tone or a harmonic.
+  between 65 and 500 Hz. It can follow a musical tone or a harmonic. The Lie
+  Meter and Practice lab need speech detection for pitch, so it also runs for
+  them when transcription is off.
 * Each utterance can retain 400 ms of lead-in. Live drafts start after 3.2 s
   and expand every 3.2 s until finalization. Fast processing skips drafts.
   Half a second of quiet closes a window. Near 12 s of continuous sound, the

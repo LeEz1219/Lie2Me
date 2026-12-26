@@ -12,8 +12,9 @@ class Game {
     // The reference then grows to a minute and follows slow drift. It trails
     // the present by up to 10 s so that a change is not at once its own norm.
     static constexpr size_t longest = 300, delay = 50;
-    // A departure counts once it has lasted one second on the same side.
-    // Smoothed readings wander past a short reference in ordinary speech.
+    // A departure counts once it has lasted one second on the same side, or
+    // two seconds of speech for pitch. Smoothed readings wander past a short
+    // reference in ordinary speech.
     static constexpr size_t hold = 5;
     using Baseline = std::array<double, samples>;
     struct Reading {
@@ -26,7 +27,8 @@ class Game {
         deque<double> history;
         double center = 0, unit = 1;
         std::shared_ptr<const Baseline> baseline;
-        void update(double t, double v);
+        // Longer steps than the bridge do not count as observed time.
+        void update(double t, double v, double bridge = .26);
         Reading score(int index);
     };
     struct Row {

@@ -199,6 +199,124 @@ void meterStability() {
     speak(blip, 20.5, 22.5, [](double) { return 260.; });
     assert(blip.state(22.4)["change_percentile"] == 100.);
 }
+// A hand across the face or one missed frame must not cost the baseline.
+void briefLoss() {
+    auto look = [](Game &m, int i, double lips, bool face = true, const char *quality = "ready") {
+        m.video(i / 25., {{"faces", int(face)}, {"face", face}, {"face_reset", !face}, {"quality", quality},
+                          {"scores", {{"lips_pressed", lips}}}});
+    };
+    auto calibrated = [&] {
+        Game m(true);
+        for (int i = 0; i < 300; ++i)
+            look(m, i, .1);
+        assert(m.state(11.96)["change_percentile"] == 0.);
+        return m;
+    };
+    auto brief = calibrated();
+    look(brief, 300, 0, false);
+    assert(brief.state(12.)["change_percentile"].is_null()); // No reading without a face.
+    for (int i = 301; i < 400; ++i)
+        look(brief, i, i < 325 ? .1 : .8);
+    assert(brief.state(13.)["change_percentile"].is_number());
+    assert(brief.state(15.96)["change_percentile"] == 100.);
+    // A second body for a moment, without a second face, is the same person.
+    auto passer = calibrated();
+    for (int i = 300; i < 400; ++i)
+        if (i < 305)
+            passer.video(i / 25., {{"faces", 1}, {"poses", 2}, {"face", false}, {"face_reset", true}});
+        else
+            look(passer, i, i < 325 ? .1 : .8);
+    assert(passer.state(12.1)["change_percentile"].is_null() && passer.state(15.96)["change_percentile"] == 100.);
+    // A longer absence, a jump or a second person still starts over.
+    for (int kind : {0, 1, 2}) {
+        auto m = calibrated();
+        int i = 300;
+        for (; i < 300 + (kind ? 1 : 90); ++i)
+            if (kind == 2)
+                m.video(i / 25., {{"faces", 2}, {"face", false}, {"face_reset", true}});
+            else
+                look(m, i, 0, false, kind ? "Reacquiring face" : "No face in view");
+        for (const int until = i + 50; i < until; ++i)
+            look(m, i, .1);
+        assert(m.state((i - 1) / 25.)["change_percentile"].is_null());
+    }
+}
+// Speech alternates between voiced and unvoiced sounds.
+void voicedBlocks() {
+    Game m(false);
+    auto talk = [&](int i, double hz) {
+        const bool voiced = i % 5 < 2;
+        m.audio(i / 10., {{"speech", true}, {"pitch_hz", voiced ? Json(hz) : Json(nullptr)}});
+    };
+    for (int i = 0; i <= 120; ++i)
+        talk(i, 120);
+    // Ten seconds of talking calibrate, and a consonant does not blank the reading.
+    for (double t : {11.6, 11.7, 11.8, 11.9, 12.})
+        assert(m.state(t)["change_percentile"] == 0.);
+    for (int i = 121; i <= 160; ++i)
+        talk(i, 170);
+    assert(m.state(16.)["change_percentile"] == 100.);
+    m.audio(16.1, {{"speech", false}, {"pitch_hz", nullptr}});
+    assert(m.state(16.1)["change_percentile"].is_null());
+}
+// Pitch that wanders evenly around its mean, then rises by less than its range.
+void smallRise() {
+    auto mean = [](double rise) {
+        Game m(false);
+        double sum = 0;
+        int n = 0;
+        for (int i = 0; i <= 600; ++i) {
+            const double t = i / 10.;
+            m.audio(t, {{"speech", true}, {"pitch_hz", 150 + 12 * std::sin(t * .9) + (t >= 40 ? rise : 0.)}});
+            if (t >= 43 && t < 50 && i % 5 == 0) { // The rise must last two seconds first.
+                sum += m.state(t)["change_percentile"].get<double>();
+                ++n;
+            }
+        }
+        return sum / n;
+    };
+    const double none = mean(0), up = mean(9), down = mean(-9);
+    assert(up > none + 15 && up > down + 15);
+    assert(mean(60) == 100. && mean(-60) > 90.); // A large drop still counts.
+}
+void sessionNorm() {
+    Stats s;
+    SessionNorm norm;
+    auto second = [&](int i, double hz, double level, bool face, double lips) {
+        for (int j = 0; j < 10; ++j) {
+            const double t = i + j / 10.;
+            const bool voiced = j % 2;
+            s.audio(t, .1, {{"active", true}, {"speech", true}, {"level", level}, {"pitch_hz", voiced ? Json(hz) : Json(nullptr)}});
+            Json scores = {{"head_turn", .1}};
+            if (face)
+                scores["lips_pressed"] = lips;
+            s.video(t, .1, {{"face", true}, {"rapid_ok", true}, {"eye_ok", true}, {"scores", scores}, {"angles", {{"head_pitch", 8.}}},
+                            {"events", j ? Json::array() : Json::array({{{"kind", "blink"}, {"t", t}}})}});
+        }
+        auto cues = s.cues(true, true);
+        auto change = norm.relative(i + 1, cues);
+        norm.add(i + 1, cues);
+        return std::pair(cues, change);
+    };
+    for (int i = 0; i < 7; ++i)
+        assert(second(i, 100, .5, true, .2).first.is_null());
+    Json cues, change;
+    for (int i = 7; i < 30; ++i) {
+        std::tie(cues, change) = second(i, 100, .5, true, .2);
+        assert(change.is_null() == (i < 22)); // 23 s: the first eight windows end before this one starts.
+    }
+    assert(cues["pitch_mean"] == 0. && cues["lips_pressed_mean"] == .2 && cues["head_pitch_mean"] == .2);
+    assert(cues["speech_mean"] == 1. && cues["blink_rate"] == 1. && !cues.contains("smile_mean"));
+    for (auto &[key, value] : change.items())
+        assert(std::abs(value.get<double>()) < 1e-6);
+    // One octave up with pressed lips. A short look away keeps the rest of the window.
+    for (int i = 30; i < 38; ++i)
+        std::tie(cues, change) = second(i, 200, .5, i % 4 != 0, .6);
+    assert(std::abs(change["pitch_mean"].get<double>() - 1) < 1e-3);
+    assert(std::abs(change["lips_pressed_mean"].get<double>() - .4) < 1e-3);
+    assert(std::abs(change["speech_level_mean"].get<double>()) < 1e-3);
+    assert(s.features(true, true).is_null());
+}
 void separateTracks() {
     Stats first, second;
     for (int i = 0; i < 20; ++i) {
@@ -426,6 +544,10 @@ int main() {
     weights();
     game();
     meterStability();
+    briefLoss();
+    voicedBlocks();
+    smallRise();
+    sessionNorm();
     separateTracks();
     instanceLock();
     shorterTrack();
