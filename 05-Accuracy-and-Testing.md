@@ -52,7 +52,7 @@ These results cover v0.1.1 during preparation of v0.1.2. Both cloud environments
 
 The installed desktop passed all 25 UI checks with a three-second generated video. Both speech modes passed the [keyword checks](tests/test_audio.cpp) on the fixed synthetic clip. English mode transcribed “jump” for “jumps.” This test checks that speech recognition works and does not measure word error rate.
 
-The existing v0.1.2 ZIP predates these changes. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
+The existing v0.1.2 ZIP predates these changes. The current Lie Meter is newer than this run and has been built and tested on Ubuntu only. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
 
 ## 2. What to measure for each function
 

@@ -239,7 +239,7 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`registry`](src/fmae.cpp#L24) | Load or look up a backend once under a mutex. Windows and Linux use application-relative plugin paths. Apple uses its linked Metal registry. |
+| [`registry`](src/fmae.cpp#L25) | Load or look up a backend once under a mutex. Windows and Linux use application-relative plugin paths. Apple uses its linked Metal registry. |
 | [`adapters`](src/fmae.cpp#L75), [`backend`](src/fmae.cpp#L101) | Enumerate real GPU classes, skip known software adapters, check spare memory and initialize the requested device. CPU workers have a thread limit. |
 | [`context`](src/fmae.cpp#L116), [`cpuOverride`](src/fmae.cpp#L123), [`graphicsDevices`](src/fmae.cpp#L128) | Allocate graph metadata, honor the troubleshooting override and expose device descriptions from the same registry used during inference. |
 | [`Model::Impl::weight`](src/fmae.cpp#L149), [`Model::Impl::linear`](src/fmae.cpp#L154), [`Model::Impl::norm`](src/fmae.cpp#L159) | Read weights with the expected dimensions and construct reusable linear and normalization operations. A single fixed stream layout avoids parsing a training graph at runtime. |
@@ -686,8 +686,8 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`require`](tests/test_reference.cpp#L7), [`expect_error`](tests/test_reference.cpp#L11), [`Scratch::~Scratch`](tests/test_reference.cpp#L20), [`collect`](tests/test_reference.cpp#L28), [`test_profile`](tests/test_reference.cpp#L40), [`test_ties`](tests/test_reference.cpp#L113), [`test_persistence`](tests/test_reference.cpp#L141), [`main`](tests/test_reference.cpp#L279) | Build labeled windows in a scratch profile and check admission, ties, withheld sessions and persistence. Remove examples on teardown. |
-| [`test_damaged`](tests/test_reference.cpp#L178), [`test_brief_pause`](tests/test_reference.cpp#L260), [`test_session_shift`](tests/test_reference.cpp#L194), [`test_unusable`](tests/test_reference.cpp#L221), [`test_noise`](tests/test_reference.cpp#L238) | Check damaged files, short pauses, large differences between sessions, examples without current cues and profiles without any difference. |
+| [`require`](tests/test_reference.cpp#L7), [`expect_error`](tests/test_reference.cpp#L11), [`Scratch::~Scratch`](tests/test_reference.cpp#L20), [`collect`](tests/test_reference.cpp#L28), [`test_profile`](tests/test_reference.cpp#L40), [`test_ties`](tests/test_reference.cpp#L113), [`test_persistence`](tests/test_reference.cpp#L141), [`main`](tests/test_reference.cpp#L280) | Build labeled windows in a scratch profile and check admission, ties, withheld sessions and persistence. Remove examples on teardown. |
+| [`test_damaged`](tests/test_reference.cpp#L178), [`test_brief_pause`](tests/test_reference.cpp#L261), [`test_session_shift`](tests/test_reference.cpp#L194), [`test_unusable`](tests/test_reference.cpp#L221), [`test_noise`](tests/test_reference.cpp#L238) | Check damaged files, short pauses, large differences between sessions, examples without current cues and profiles without any difference. |
 
 ### [tests/test_vision.cpp](tests/test_vision.cpp)
 

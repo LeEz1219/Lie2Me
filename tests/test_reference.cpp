@@ -241,9 +241,10 @@ void test_noise() {
         state = state * 1664525u + 1013904223u;
         return (state >> 8) / double(1 << 24) - .5;
     };
+    Scratch tmp;
+    fs::create_directories(tmp.file.parent_path());
     int shown = 0;
     for (int trial = 0; trial < 60; ++trial) {
-        Scratch tmp;
         Json rows = Json::array();
         for (int i = 0; i < 40; ++i) {
             Json x = Json::object();
@@ -251,7 +252,7 @@ void test_noise() {
             rows.push_back({{"session",hash(std::to_string(i/8))}, {"features",x}, {"relative",x},
                             {"labels",{{"scripted_false",i%2==0}}}});
         }
-        write_private(tmp.file, dump({{"version",1}, {"rows",rows}}));
+        std::ofstream(tmp.file) << dump({{"version",1}, {"rows",rows}}); // No need to reach the disk.
         shown += ReferenceStore(tmp.file).status()["metrics"]["scripted_false"]["match_available"].get<bool>();
     }
     require(shown <= 7, "Noise passed as a scripted match");
