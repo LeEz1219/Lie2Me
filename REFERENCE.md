@@ -38,6 +38,8 @@ therefore exceed five.
 | Incompatible | Examples exist for this label under a different feature set. |
 | Out of range | The fifth neighbor is farther away than the profile's support limit. |
 | Ready | A percentage can be reported for this neighborhood. |
+| Learning this session | Scripted false only. The session has no norm to compare with yet. |
+| Need a steady face | The face was lost for too long in the last eight seconds. |
 
 The support limit is the 95th percentile of fifth-neighbor distances obtained
 while excluding each example's own session, using the full reference scale.
@@ -52,6 +54,9 @@ A constant answer scores 50% when both classes are present. A high score may
 reflect the room, prompt or recording conditions. It does not establish a
 general ability to infer emotion or truthfulness.
 
+Every label except Scripted false uses this method. Feeling tired or calm can
+last for a whole session, so those labels compare the plain measurements.
+
 ## Lie Meter Experimental
 
 Select **Enable comparison** before a session. Use **Label last 8 seconds**
@@ -59,19 +64,33 @@ after a known prompt. Mark **Scripted false** as **Yes** after a deliberately
 false answer and **No** after a known true answer. Vary the prompts and mix
 the order. A comparison in the next session uses only earlier sessions.
 
-**Scripted lie match** ranks the current fraction of neighbors marked Yes
-among the vote fractions computed on held-out practice windows. For each
-window below the current fraction, add one. For a tie, add one half. Divide
-by the number of windows and multiply by 100. For example, 12 lower votes
-and 4 ties among 20 windows put the result at the 70th percentile. The
-fraction of neighbors marked Yes and this rank describe different things.
+**Scripted lie match** treats an answer as an event inside a session. It
+looks at how far each cue in the last eight seconds moved from the mean of
+earlier windows in the same session. Camera angle, microphone gain and mood
+differ between sessions and cancel out. This needs about 23 seconds of input
+before the first match. The cues are pitch, loudness and share of speech, lip
+press, the angles of the head, blink rate and the facial and body movements.
+A cue that could not be measured counts as unchanged, so a short look away
+does not discard the window.
 
-The meter requires at least six held-out examples of each answer and more
-correct than incorrect predictions for each answer. These checks only help
-screen out uninformative exercises. They establish neither statistical
-significance nor a real-world deception rate. An unfamiliar window,
-a disabled comparison or inadequate examples leave the baseline view in
-place when tracking is adequate.
+One linear score combines the cues. It is a ridge regression on the saved
+answers in which both answers carry the same total weight. The penalty grows
+with the number of cues. No cue counts beyond three standard deviations.
+
+Each session is held out in turn and scored by the others. A logistic curve
+through those held-out scores turns a new score into a percentage. 50% means
+that the cues favor neither answer. 80% means that about four in five similar
+practice windows were scripted false, if both answers are equally common. A
+profile without a usable difference stays close to 50%.
+
+The dial requires at least six held-out examples of each answer, more correct
+than incorrect predictions for each answer and held-out scores that separate
+the answers by two standard errors in a Mann–Whitney test. In simulated
+profiles without any difference, 3–9% passed. Windows from one session
+resemble each other, so this check is a screen and not a proof. It measures
+the exercise and gives no real-world deception rate. An unfamiliar window, a
+disabled comparison or inadequate examples leave the baseline view in place
+when tracking is adequate.
 
 Use the link on the meter to open Practice lab. **Add practice labels** means
 the current combination of inputs needs more examples. **Check practice inputs**
@@ -81,23 +100,34 @@ range** means the current measurements are too far from the saved examples.
 **New session** before enabling comparison again after a session ends.
 
 **Baseline change** starts after the first ten usable seconds of each
-signal. The reference then grows to a minute and trails the present by
+signal. For pitch these are seconds of speech, including consonants and pauses
+of up to a second. A face lost for up to three seconds withholds the reading
+and keeps the baseline, and so does a second body without a second face. A
+second face or a sudden jump starts over. The
+weights of the cues follow their average effect in published experiments, with
+pitch first and lip press second. Both tend to rise in false statements, so a
+drop in either counts a quarter as much. The reference then grows to a minute and trails the present by
 up to ten seconds. It is always reduced to 50 evenly spaced samples. The
 score combines the size of smoothed departures in either direction
 relative to each signal's reference mean and scale. A departure counts
-only as far as it has lasted for a second on the same side. It compares only signals
+only as far as it has lasted for a second on the same side, or for two
+seconds of speech in the case of pitch. It compares only signals
 that are calibrated and currently usable. Small differences within
 a jitter margin count as ties and do not raise this rank. Still, clear
 input can read zero. Missing or stale input displays a dash. Reset the
 baseline when the participant changes.
 
-Neither percentile is stored in the final report. If comparison is enabled,
-the ordinary neighborhood votes can appear in its practice history.
+The baseline percentile is not stored in the final report. If comparison is
+enabled, neighborhood votes and the scripted match can appear in its practice
+history.
 
 ## Storage and tests
 
-The version 1 JSON profile holds feature values, chosen labels and SHA-256
-session digests. The profile itself stores no audio, images or captions.
+The version 1 JSON profile holds feature values, their change from the
+session norm, chosen labels and SHA-256 session digests. Examples saved without
+that change use the mean of the examples saved in the same session. Sound-only
+examples from v0.1.2 lack the current cues. Record new ones for the scripted
+match. The profile itself stores no audio, images or captions.
 The app replaces the file atomically with owner-only read and write
 permissions. Treat the measurements and labels as sensitive. They are stored
 unencrypted. Clearing removes the profile file. A running session can still
@@ -105,5 +135,6 @@ retain its existing in-memory comparison until it finishes.
 
 The standalone tests in tests/test_reference.cpp generate feature vectors.
 They check session exclusion, missing labels, support limits, tied votes,
-validation counts, rank eligibility and ties, frozen snapshots, relabeling, failed writes and deletion.
+validation counts, match eligibility, shifts between sessions, profiles
+without any difference, frozen snapshots, relabeling, failed writes and deletion.
 They test the implementation only. They provide no human validation.

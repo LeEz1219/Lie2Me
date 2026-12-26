@@ -17,6 +17,8 @@ class Stats {
     struct Sample {
         double t, n;
         Json values;
+        int blinks = 0;
+        bool eyes = false; // Blinks could be seen in this frame.
     };
     struct Second {
         Group group;
@@ -40,7 +42,27 @@ class Stats {
     void audio(double t, double dt, const Json &);
     void replace(Stats &&next, bool video, bool audio);
     Json features(bool video, bool audio) const;
+    // The same eight seconds for the scripted comparison. Adds the cues with
+    // the best support in deception research. A missing cue is left out, so a
+    // short look away does not discard the others.
+    Json cues(bool video, bool audio) const;
     Json summary() const;
     Json timeline() const;
+};
+// The usual cue values of this session. A camera, microphone gain or mood that
+// differs between sessions moves a raw value further than any answer does.
+class SessionNorm {
+    struct Mean {
+        double sum = 0;
+        int n = 0;
+    };
+    std::map<string, Mean> earlier;
+    deque<std::pair<double, Json>> recent;
+    int windows = 0;
+
+  public:
+    // One window per second. The window under test never joins its own norm.
+    void add(double t, Json window);
+    Json relative(double t, const Json &window);
 };
 } // namespace sl

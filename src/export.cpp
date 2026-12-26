@@ -279,9 +279,11 @@ string comparison(const Json& d) {
     const auto& recent = history.empty() ? d : history.back();
     Rows rows;
     for (const auto& [k, v] : field(recent, "neighbors").items()) {
-        if (getstr(v, "status") != "ready" || number(v, "k") <= 0) continue;
-        rows.push_back({name(k), count(v, "yes") + " / " + count(v, "k"),
-                        pct(number(v, "yes") / number(v, "k"), 0),
+        // The scripted label has one combined score in place of votes.
+        const bool votes = number(v, "k") > 0, score = field(v, "percent").is_number();
+        if (getstr(v, "status") != "ready" || !(votes || score)) continue;
+        rows.push_back({name(k), votes ? count(v, "yes") + " / " + count(v, "k") : "Combined cues",
+                        pct(votes ? number(v, "yes") / number(v, "k") : number(v, "percent") / 100, 0),
                         field(v, "balanced_accuracy").is_number() ? pct(number(v,"balanced_accuracy"), 0) : "—"});
     }
     string text = "<h2>Personal reference comparison</h2><p>Practice match counts labels on similar "

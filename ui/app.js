@@ -415,10 +415,10 @@ on('export',async()=>{
 on('show',async()=>call('show'))
 function table(head,rows){return '<table><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
 function matchHTML(m){
- let h='<h2>Labels on similar practice examples</h2><p class="minor">Last 8 seconds. These counts cannot determine feelings or truthfulness.</p>'
+ let h='<h2>Labels on similar practice examples</h2><p class="minor">Last 8 seconds. These results cannot determine feelings or truthfulness.</p>'
  if(!Object.keys(m).length)return h+'<p>Waiting for a full window of steady measurements.</p>'
  return h+table(['Label','Yes / nearby','Share','Held-out BA'],Object.entries(labels).map(([k,name])=>{
- let r=m[k];return [name,r.status==='ready'?r.yes+' / '+r.k:({insufficient:'Need more labels',incompatible:'Different inputs',out_of_range:'Outside range'})[r.status],r.percent==null?'—':Math.round(r.percent)+'%',pct(r.balanced_accuracy)]}))
+ let r=m[k];return [name,r.status==='ready'?r.k?r.yes+' / '+r.k:'Combined cues':({insufficient:'Need more labels',incompatible:'Different inputs',out_of_range:'Outside range',warming_up:'Learning this session',waiting:'Need a steady face'})[r.status],r.percent==null?'—':Math.round(r.percent)+'%',pct(r.balanced_accuracy)]}))
 }
 async function changeGame(action){
  if(phase==='idle'){renderGame();return}
@@ -481,11 +481,11 @@ function renderGame(s={}){
  // the session clock advances without new observations or polling stalls.
  const fresh=Number.isFinite(game?.t)&&s.duration>=game.t-.002&&s.duration-game.t<=1.01
  const scored=fresh&&Number.isFinite(game?.change_percentile)
- const match=scored&&s.reference_enabled&&Number.isFinite(game.scripted_match?.percentile)
- const rank=scored?Math.min(100,Math.max(0,match?game.scripted_match.percentile:game.change_percentile)):0
+ const match=scored&&s.reference_enabled&&Number.isFinite(game.scripted_match?.percent)
+ const rank=scored?Math.min(100,Math.max(0,match?game.scripted_match.percent:game.change_percentile)):0
  panel.classList.toggle('scoring',scored)
  const metric=match?'Scripted lie match':'Baseline change'
- const value=scored?ordinal(rank)+' percentile':'—'
+ const value=!scored?'—':match?Math.round(rank)+'% match':ordinal(rank)+' percentile'
  setText('meterMetric',metric)
  setText('lie',value)
  const meter=$('meterReading')
@@ -505,11 +505,11 @@ function renderGame(s={}){
  const profile=s.neighbors?.scripted_false
  const hint=scored&&configured&&!match&&({
   insufficient:'Add practice labels',incompatible:'Check practice inputs',out_of_range:'Check practice range',
-  ready:'Review practice results'
+  ready:'Review practice results',warming_up:'Learning this session'
  })[profile?.status]
  setText('meterPractice',hint||(configured?'Practice details':live?'Practice requirements':'Set up scripted comparison'))
  if(scored){
-  note=match?'Compared with '+game.scripted_match.windows+' practice windows':
+  note=match?'Learned from '+game.scripted_match.windows+' practice windows':
    game.cues+' calibrated '+(game.cues===1?'cue':'cues')+' · '+game.baseline_samples+' baseline samples'
   gameExpiry=setTimeout(()=>renderGame(),1500)
  }else if(game?.change_percentile!=null)note='Waiting for fresh signals'
@@ -518,11 +518,10 @@ function renderGame(s={}){
  setText('gameSources',!scored?'':match?'Baseline change · '+ordinal(game.change_percentile)+' percentile':
   game.contributing?.length?'Using '+game.contributing.join(' · '):'')
  $('gameChanges').hidden=!scored
- const vote=game?.scripted_match
- setText('gameChanges',!scored?'':match?vote.yes+' of '+vote.k+' similar examples labeled scripted false':
+ setText('gameChanges',!scored?'':match?'Right on '+pct(game.scripted_match.balanced_accuracy)+' of answers in held-out sessions':
   game.changes?.length?'Most changed · '+game.changes.join(' · '):'Near your usual range')
 }
-const matchStatus={insufficient:'Need labels',incompatible:'Other inputs',out_of_range:'Unfamiliar'}
+const matchStatus={insufficient:'Need labels',incompatible:'Other inputs',out_of_range:'Unfamiliar',warming_up:'Learning session',waiting:'Need steady face'}
 function practiceRows(s){
  if(!s.reference_enabled)return '<p class="minor">Stress comparison is off. Set it up in Practice lab.</p>'
  const m=s.neighbors||{}
@@ -530,8 +529,8 @@ function practiceRows(s){
  const visible=Object.keys(labels).filter(k=>m[k]&&(k==='stressed'||m[k].status!=='insufficient'||ref?.metrics[k]?.yes||ref?.metrics[k]?.no))
  return '<p class="minor">'+(done()?'Final practice match':'Practice match')+' · Share of similar examples labeled yes</p>'+visible.map(k=>{
   const r=m[k]||{},ready=r.status==='ready'
-  const value=ready?(k==='scripted_false'?r.yes+' / '+r.k:Math.round(r.percent)+'%'):matchStatus[r.status]||'—'
-  const tested=k==='scripted_false'?(ready?'Yes labels':''):r.balanced_accuracy==null?'':'tested '+pct(r.balanced_accuracy)
+  const value=ready?Math.round(r.percent)+'%':matchStatus[r.status]||'—'
+  const tested=r.balanced_accuracy==null?'':'tested '+pct(r.balanced_accuracy)
   return '<div class="match"><span>'+esc(labels[k])+'</span><span class="minor">'+esc(tested)+'</span><b>'+esc(value)+'</b></div>'
  }).join('')
 }
@@ -542,7 +541,7 @@ function renderRef(data){
  const notice=$('scriptCheck')
  notice.hidden=!scripted
  if(checks){
-  const state=scripted.rank_available?'Scripted lie match available for comparable new sessions.':'Use more varied practice examples. The meter will show baseline change.'
+  const state=scripted.match_available?'Scripted lie match available for comparable new sessions.':'The saved answers cannot be told apart reliably yet. The meter will show baseline change.'
   notice.textContent=state+' On held-out sessions, '+checks.fp+' of '+(checks.fp+checks.tn)+' true statements matched the false label and '+checks.fn+' of '+(checks.fn+checks.tp)+' false statements matched the true label.'+(checks.ties?' Ties counted as true · '+checks.ties+'.':'')
  }else if(scripted){
   notice.textContent='For scripted lie matching, collect at least 6 examples of each answer across 3 sessions. Include both answers in at least 2 sessions each.'
@@ -649,10 +648,10 @@ function smokeMeter(s){
      meter.getAttribute('aria-valuenow')!=='100.0')return false
   renderGame({...state,reference_enabled:true,neighbors:{scripted_false:{status:'insufficient'}}})
   if($('meterPractice').textContent!=='Add practice labels'||$('meterMetric').textContent!=='Baseline change')return false
-  sample.scripted_match={percentile:81,yes:4,k:5,windows:24}
+  sample.scripted_match={percent:81,balanced_accuracy:.75,windows:24}
   renderGame({...state,reference_enabled:true})
-  if($('meterMetric').textContent!=='Scripted lie match'||$('lie').textContent!=='81st percentile'||
-     meter.getAttribute('aria-valuetext')!=='81st percentile'||!$('gameChanges').textContent.startsWith('4 of 5'))return false
+  if($('meterMetric').textContent!=='Scripted lie match'||$('lie').textContent!=='81% match'||
+     meter.getAttribute('aria-valuetext')!=='81% match'||!$('gameChanges').textContent.startsWith('Right on 75%'))return false
   renderGame({...state,duration:14})
   return $('lie').textContent==='—'&&!meter.hasAttribute('aria-valuenow')&&$('gameSources').hidden
  }finally{renderGame(s)}

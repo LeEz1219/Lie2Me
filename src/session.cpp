@@ -73,9 +73,10 @@ struct Session::Impl {
     Json recent = Json::array(), counts = Json::object(), replay = nullptr;
     std::map<std::pair<string, double>, Json> drafts;
     deque<double> wave, samples, stamps, conflicts;
-    Json matches = Json::object(), comparisons = Json::array(), held = nullptr;
+    Json matches = Json::object(), comparisons = Json::array(), held = nullptr, heldRelative = nullptr;
+    SessionNorm norm;
     double lastReference = -1, heldAt = 0, lastSave = -10, matchTime = -1;
-    Json scriptedRank = nullptr;
+    Json scriptedMatch = nullptr;
     std::shared_ptr<ReferenceSnapshot> snapshot;
     std::shared_ptr<Impl> follow;
     std::unique_ptr<Game> meter;
@@ -87,7 +88,11 @@ struct Session::Impl {
     vector<uint8_t> prior, current;
     Channel<Image> vq{3, detail::allowTrackingBurst};
     Channel<AudioChunk> aq{8};
-    Channel<std::pair<double, Json>> rq{1};
+    struct Query {
+        double t = 0;
+        Json features, relative;
+    };
+    Channel<Query> rq{1};
     Impl(Source s, Options o) : src(std::move(s)), cfg(std::move(o)) {
         gameRequested = cfg.game;
         if (!cfg.fast && !src.live && src.vi >= 0 && (cfg.enabled.contains("vision") || cfg.enabled.contains("lips")))
@@ -152,22 +157,31 @@ struct Session::Impl {
         if (!force && t - lastReference < 1.)
             return;
         lastReference = t;
-        rq.send({rnd(t, 3), stats.features(uses(true), uses(false))}, false, true);
+        rq.send({rnd(t, 3), stats.features(uses(true), uses(false)), change(t)}, false, true);
+    }
+    // The cues of the last eight seconds against the session before them.
+    Json change(double t) {
+        auto cues = stats.cues(uses(true), uses(false));
+        auto result = norm.relative(t, cues);
+        norm.add(t, std::move(cues));
+        return result;
     }
     void refLoop() {
-        std::pair<double, Json> query;
+        Query query;
         while (rq.receive(query)) {
             try {
-                Json rank = nullptr;
-                auto result = query.second.is_null() ? Json::object() : snapshot->estimate(query.second, &rank);
+                Json match = nullptr;
+                auto result = query.features.is_null() && query.relative.is_null()
+                                  ? Json::object()
+                                  : snapshot->estimate(query.features, &match, query.relative);
                 std::lock_guard lock(mu);
                 matches = std::move(result);
-                scriptedRank = std::move(rank);
-                matchTime = query.first;
+                scriptedMatch = std::move(match);
+                matchTime = query.t;
                 if (std::any_of(matches.begin(), matches.end(),
                                 [](auto &r) { return r.value("status", "") == "ready"; }) &&
-                    (comparisons.empty() || comparisons.back()["t"] != query.first))
-                    comparisons.push_back({{"t", query.first}, {"neighbors", matches}});
+                    (comparisons.empty() || comparisons.back()["t"] != query.t))
+                    comparisons.push_back({{"t", query.t}, {"neighbors", matches}});
             } catch (std::exception &e) {
                 warn(e.what());
             }
@@ -535,7 +549,10 @@ struct Session::Impl {
     void captureLoop(bool vid) {
         std::unique_ptr<SpeechWindows> windows;
         try {
-            bool gate = cfg.vadAvailable && (bool(asr) || gameRequested.load());
+            // Pitch needs speech gating even without transcription. Practice needs
+            // it too, or saved and live cues would come from different sounds.
+            const auto wanted = [&] { return cfg.vadAvailable && (bool(asr) || gameRequested.load() || bool(cfg.refs)); };
+            bool gate = wanted();
             if (!vid)
                 windows = std::make_unique<SpeechWindows>(cfg.modelRoot("audio"), cfg.fast, gate);
             double last = -1;
@@ -566,9 +583,8 @@ struct Session::Impl {
                           if (!pace(t + n))
                               return;
                           input(false, t, n);
-                          // When transcription is off, pitch still needs speech gating.
                           // Only the audio worker owns these windows. Never reset an ASR utterance.
-                          const bool needed = cfg.vadAvailable && (bool(asr) || gameRequested.load());
+                          const bool needed = wanted();
                           if (gate != needed) {
                               windows = std::make_unique<SpeechWindows>(cfg.modelRoot("audio"), cfg.fast, needed);
                               gate = needed;
@@ -958,9 +974,9 @@ struct Session::Impl {
                 s["game"] = src.vi >= 0 && models["vision"] != "ready"
                                 ? Game::empty("Enable face tracking or select audio only")
                                 : meter->state(clock());
-                if (s["game"].at("change_percentile").is_number() && !scriptedRank.is_null() &&
+                if (s["game"].at("change_percentile").is_number() && !scriptedMatch.is_null() &&
                     expired.empty() && matchTime >= gameStart + 8 && clock() - matchTime <= 1.6)
-                    s["game"]["scripted_match"] = scriptedRank;
+                    s["game"]["scripted_match"] = scriptedMatch;
             }
             if (frame && seq != request.value("seq", -1) && !has(expired, "video") &&
                 (!compact || request.value("preview", true))) {
@@ -1018,16 +1034,17 @@ struct Session::Impl {
                 throw runtime_error("Need eight new seconds of steady observations.");
             held = features;
             heldAt = refTime();
+            heldRelative = change(heldAt);
             return {{"end", rnd(heldAt, 2)}, {"features", held.size()}};
         } else if (key == "save") {
             if (!cfg.refs || held.is_null())
                 throw runtime_error("Freeze a window first.");
-            auto features = held;
+            auto features = held, relative = heldRelative;
             held = nullptr;
             auto stamp = heldAt;
             lock.unlock();
             try {
-                auto r = cfg.refs->add(features, req.at("labels"), uid);
+                auto r = cfg.refs->add(features, req.at("labels"), uid, relative);
                 lock.lock();
                 lastSave = stamp;
                 return r;

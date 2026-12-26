@@ -22,6 +22,8 @@ struct Scratch {
 
 const Json query = {{"b",.9}, {"a",.9}};
 const Json remote = {{"a",100}, {"b",-90}};
+// Changes from the rest of the session. The examples below mark low values as false.
+const Json truth = {{"a",.4}, {"b",.4}}, lie = {{"a",-.4}, {"b",-.4}}, extreme = {{"a",60}, {"b",-60}};
 
 void collect(ReferenceStore& store, int session) {
     for (int j : {0,1}) {
@@ -49,19 +51,25 @@ void test_profile() {
     require(excluded->estimate(query)["happy"]["status"] == "insufficient", "Capture leakage");
     collect(store,3);
     auto old = store.snapshot();
-    Json rank;
-    auto result = old->estimate(query, &rank);
-    require(rank["windows"] == 16 && rank["percentile"] == 25., "Scripted vote midrank");
-    require(!result.at("scripted_false").contains("percentile"), "Rank escaped the live meter");
-    old->estimate({{"a",.1},{"b",.1}}, &rank);
-    require(rank["percentile"] == 75., "High similarity ranked below low similarity");
-    require(rank["k"] >= 5 && rank["yes"] == rank["k"], "Missing scripted match context");
-    old->estimate(remote, &rank);
-    require(rank.is_null(), "Out of range produced a scripted rank");
-    excluded->estimate(query, &rank);
-    require(rank.is_null(), "Scripted rank used the present recording");
+    Json match;
+    auto result = old->estimate(query, &match, truth);
+    require(match["windows"] == 16 && match["balanced_accuracy"] == 1, "Missing scripted match context");
+    require(match["percent"] < 20 && result["scripted_false"]["percent"] == match["percent"], "True answer matched false");
+    old->estimate({{"a",.1},{"b",.1}}, &match, lie);
+    require(match["percent"] > 80, "False answer matched true");
+    old->estimate(query, &match, {{"a",0}, {"b",0}});
+    require(std::abs(match["percent"].get<double>() - 50) < 5, "No change took a side");
+    old->estimate(remote, &match, extreme);
+    require(match.is_null(), "Out of range produced a scripted match");
+    excluded->estimate(query, &match, truth);
+    require(match.is_null(), "Scripted match used the present recording");
+    const auto partly = old->estimate(nullptr, &match, truth);
+    require(partly["scripted_false"] == result["scripted_false"] && partly["happy"]["status"] == "waiting" &&
+            partly["calm"]["status"] == "insufficient", "A short gap in the face track lost the scripted match");
+    require(old->estimate(query, &match)["scripted_false"]["status"] == "warming_up" && match.is_null(),
+            "A session without a norm produced a scripted match");
     require(result["happy"]["yes"] == 5 && result["happy"]["k"] == 5, "Wrong neighbors");
-    require(result["happy"]["percent"] == 100 && result["scripted_false"]["percent"] == 0, "Votes");
+    require(result["happy"]["percent"] == 100, "Votes");
     require(result["calm"]["percent"].is_null(), "Omitted label produced a result");
     require(old->estimate({{"a",.9}, {"c",.9}})["happy"]["status"] == "incompatible", "Mixed schema");
     auto outside = old->estimate(remote)["happy"];
@@ -70,7 +78,7 @@ void test_profile() {
     auto status = store.status();
     const Json perfect = {{"tp",8}, {"tn",8}, {"fp",0}, {"fn",0}, {"ties",0}};
     require(status["total"] == 16 && status["sessions"] == 4, "Wrong totals");
-    require(status["metrics"]["scripted_false"]["rank_available"] == true, "Practice eligibility missing");
+    require(status["metrics"]["scripted_false"]["match_available"] == true, "Practice eligibility missing");
     auto happy = status["metrics"]["happy"];
     require(happy["ready"] == true && happy["balanced_accuracy"] == 1 && happy["baseline"] == .5
             && happy["validated"] == 16 && happy["validation"] == perfect, "Validation");
@@ -92,13 +100,13 @@ void test_profile() {
     auto added = store.add({{"a",1}, {"z",0}}, {{"happy",true}}, "other-schema");
     require(added["metrics"]["happy"]["ready"] == false &&
             store.status()["metrics"]["happy"]["ready"] == true, "Mixed schema totals");
-    store.add(remote, {{"scripted_false",true}}, "outlier");
+    store.add(remote, {{"scripted_false",true}}, "outlier", extreme);
     require(store.status()["metrics"]["scripted_false"]["validated"] == 17, "Validation excluded outlier");
-    require(store.snapshot("outlier")->estimate(remote)["scripted_false"]["status"] == "out_of_range",
+    require(store.snapshot("outlier")->estimate(remote, nullptr, extreme)["scripted_false"]["status"] == "out_of_range",
             "Included current session outlier");
     require(store.clear()["total"] == 0 && !fs::exists(tmp.file), "Delete");
     require(store.clear()["total"] == 0, "Repeated delete");
-    require(old->estimate(query) == result && excluded->estimate(query)["happy"]["status"] == "insufficient",
+    require(old->estimate(query, nullptr, truth) == result && excluded->estimate(query)["happy"]["status"] == "insufficient",
             "A profile edit changed a running session");
 }
 
@@ -109,17 +117,17 @@ void test_ties() {
         for (int x : {0,1,100,101})
             store.add({{"x",x}, {"y",0}}, {{"scripted_false",x%2==0}}, std::to_string(i));
     auto stats = store.status()["metrics"]["scripted_false"];
-    Json votes = {{"tp",0}, {"tn",8}, {"fp",0}, {"fn",8}, {"ties",16}};
-    require(stats["rank_available"] == false, "Practice eligibility differs from the live rank");
-    require(stats["balanced_accuracy"] == .5 && stats["validation"] == votes, "Tied validation");
-    Json rank=42;
-    store.snapshot()->estimate({{"x",0},{"y",0}}, &rank);
-    require(rank.is_null(), "A chance-only classification still ranked a scripted match");
+    Json votes = {{"tp",4}, {"tn",4}, {"fp",4}, {"fn",4}, {"ties",0}};
+    require(stats["match_available"] == false, "Practice eligibility differs from the live match");
+    require(stats["balanced_accuracy"] == .5 && stats["validation"] == votes, "Chance validation");
+    Json match=42;
+    store.snapshot()->estimate({{"x",0},{"y",0}}, &match, {{"x",-50.5},{"y",0}});
+    require(match.is_null(), "A chance-only classification still showed a scripted match");
     store.clear();
     for (int i = 0; i < 12; ++i)
         store.add(query, {{"calm",i%2==0}}, std::to_string(i));
-    const auto match = store.snapshot()->estimate(query)["calm"];
-    require(match["percent"] == 50 && match["k"] == 12 && match["yes"] == 6, "Tied comparison");
+    const auto calm = store.snapshot()->estimate(query)["calm"];
+    require(calm["percent"] == 50 && calm["k"] == 12 && calm["yes"] == 6, "Tied comparison");
     require(store.status()["metrics"]["calm"]["balanced_accuracy"] == 0, "Self comparison");
     require(store.snapshot()->estimate({{"a",.9}, {"b",1.}})["calm"]["percent"].is_null(),
             "A previously constant feature changed");
@@ -142,6 +150,7 @@ void test_persistence() {
     expect_error([&] { store.add(query,{{"happy","false"}},"id"); });
     expect_error([&] { store.add(query,{{"other",true}},"id"); });
     expect_error([&] { store.add(query,labels," "); });
+    expect_error([&] { store.add(query,labels,"id",{{"a","high"}}); });
     require(!fs::exists(tmp.file), "Invalid label wrote file");
     store.add(query,labels,"private-session-name");
 #ifndef _WIN32
@@ -180,6 +189,74 @@ void test_damaged() {
     require(ReferenceStore::open(tmp.file,&aside)->status()["total"] == 1 && read(aside) == broken, "New profile");
 }
 
+// A small, steady change in one cue, under camera and microphone differences
+// between sessions that are thirty times larger.
+void test_session_shift() {
+    auto jitter = [](int i) { return .01 * std::sin(i * 2.3); };
+    for (const bool recorded : {true, false}) { // Without a norm, as in older profiles.
+        Scratch tmp;
+        ReferenceStore store(tmp.file);
+        for (int s = 0; s < 4; ++s)
+            for (int i = 0; i < 6; ++i) {
+                const bool answer = i % 2;
+                const double change = (answer ? .05 : -.05) + jitter(7*s+i), other = jitter(11*s+3*i), shift = s*1.5;
+                store.add({{"pitch_mean",shift+change}, {"smile_mean",shift+other}}, {{"scripted_false",answer}},
+                          "take-" + std::to_string(s), recorded ? Json{{"pitch_mean",change}, {"smile_mean",other}} : Json());
+            }
+        require(ReferenceStore(tmp.file).status() == store.status(), "Session norm lost on reload");
+        const auto check = store.status()["metrics"]["scripted_false"];
+        require(check["match_available"] == true && check["balanced_accuracy"] == 1, "Session shift hid the cue");
+        const Json raw = {{"pitch_mean",20.}, {"smile_mean",20.}};
+        Json match;
+        store.snapshot()->estimate(raw, &match, {{"pitch_mean",.05}, {"smile_mean",0.}});
+        require(match["percent"] > 80, "False answer in a new setup");
+        store.snapshot()->estimate(raw, &match, {{"pitch_mean",-.05}});
+        require(match["percent"] < 20, "A missing cue changed the answer");
+        store.snapshot()->estimate({{"level_mean",.5}, {"active_mean",1}}, &match, {{"speech_mean",.1}});
+        require(match.is_null(), "Sound was compared with sound and picture");
+    }
+}
+
+// Sound-only examples of v0.1.2 hold loudness and nothing that is still used.
+void test_unusable() {
+    Scratch tmp;
+    ReferenceStore store(tmp.file);
+    const Json sound = {{"active_mean",1}, {"active_sd",0}, {"level_mean",.5}, {"level_sd",.1}};
+    for (int i = 0; i < 24; ++i) {
+        auto x = sound;
+        x["level_mean"] = .5 + .01*i;
+        store.add(x, {{"scripted_false",i%2==0}}, std::to_string(i/6));
+    }
+    const auto counts = store.status()["metrics"]["scripted_false"];
+    require(counts["yes"] == 12 && counts["no"] == 12 && counts["sessions"] == 4 && counts["validated"] == 0 &&
+            counts["match_available"] == false, "Old examples vanished or were learned from");
+    require(store.snapshot()->estimate(sound, nullptr, {{"speech_mean",0.}, {"pitch_mean",0.}})
+            ["scripted_false"]["status"] == "insufficient", "Asked for a different setup instead of new examples");
+}
+
+// Answers without any cue. The check should pass about one profile in twenty.
+void test_noise() {
+    unsigned state = 7;
+    auto uniform = [&] {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8) / double(1 << 24) - .5;
+    };
+    int shown = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        Scratch tmp;
+        Json rows = Json::array();
+        for (int i = 0; i < 40; ++i) {
+            Json x = Json::object();
+            for (int j = 0; j < 12; ++j) x["cue" + std::to_string(j)] = uniform();
+            rows.push_back({{"session",hash(std::to_string(i/8))}, {"features",x}, {"relative",x},
+                            {"labels",{{"scripted_false",i%2==0}}}});
+        }
+        write_private(tmp.file, dump({{"version",1}, {"rows",rows}}));
+        shown += ReferenceStore(tmp.file).status()["metrics"]["scripted_false"]["match_available"].get<bool>();
+    }
+    require(shown <= 7, "Noise passed as a scripted match");
+}
+
 void test_brief_pause() {
     // Every example was unbroken speech, so "active" never varied.
     auto window = [](double level, double pauses) {
@@ -206,6 +283,9 @@ int main() {
         test_persistence();
         test_damaged();
         test_brief_pause();
+        test_session_shift();
+        test_unusable();
+        test_noise();
         std::cout << "Reference tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -139,4 +139,26 @@ A separate HD playback run limited the process to two logical CPUs with recovery
 
 ## What the meter measures
 
-**Baseline change** ranks current movement or pitch changes against 50 samples of earlier behavior from up to a minute. On neutral read speech from 13 held-out speakers, using pitch alone, readings at or above the 80th percentile fell from 27% to 9% of the time and at or above the 95th from 9% to 2%, compared with the earlier fixed ten-second reference. The cost is sensitivity. After an artificial 25% pitch rise, readings reached the 80th percentile 53% of the time instead of 63%. The visual cues use the same calculation but were not measured. **Scripted lie match** ranks similarity to the participant’s deliberately false practice examples, using comparison votes on held-out sessions. That rank requires an eligible practice profile and a comparable measurement window. The two ranks have different meanings. Neither is a probability that someone is lying. The tests above check the calculations and display only. They provide no estimate of deception detection accuracy.
+**Baseline change** ranks current movement or pitch changes against 50 samples of earlier behavior from up to a minute. **Scripted lie match** compares the last eight seconds with the participant’s own scripted answers, relative to the rest of the session. The two readings have different meanings. Neither is a probability that someone is lying.
+
+The meter was compared with v0.1.2 on recorded measurements. The footage is 56 minutes from the 121 clips of the [Real-life Trial dataset](https://doi.org/10.1145/2818346.2820758). The read speech comes from 40 speakers of [LibriSpeech](https://www.openslr.org/12) test-clean. The footage and another 40 speakers guided the settings. The read speech below was measured once, after everything was fixed. A known change was added to the recorded cues, and the area under the ROC curve (AUC) shows how well the reading separates changed from unchanged windows. 0.5 is chance. Each interval comes from resampling whole speakers.
+
+| Measure | v0.1.2 | Current | Difference, 95% interval |
+| --- | ---: | ---: | --- |
+| Footage, share of time with a reading | 50% | 59% | |
+| Footage, unchanged readings at 80 or above | 23.7% | 13.4% | |
+| Footage, pitch raised 3 semitones, AUC | 0.515 | 0.676 | +0.115 to +0.190 |
+| Footage, lip press raised 0.1, AUC | 0.661 | 0.718 | +0.023 to +0.118 |
+| Footage, pitch raised 1.5 semitones with lip press, AUC | 0.665 | 0.763 | +0.069 to +0.130 |
+| Footage, brows, head and hands raised 0.15, AUC | 0.884 | 0.778 | −0.137 to −0.037 |
+| Read speech, share of time with a reading | 35% | 74% | |
+| Read speech, unchanged readings at 80 or above | 8.2% | 6.4% | |
+| Read speech, pitch raised 1.5 semitones, AUC | 0.596 | 0.667 | +0.040 to +0.107 |
+| Read speech, pitch raised 3 semitones, AUC | 0.748 | 0.846 | +0.063 to +0.133 |
+| Read speech, pitch lowered 3 semitones, AUC | 0.806 | 0.752 | −0.094 to −0.020 |
+
+The lower response to brows, head, hands and falling pitch is intended. The published averages for those movements are close to zero, and pitch tends to rise rather than fall. In the footage, 81% of face losses lasted half a second or less, and each one used to erase the calibration.
+
+In simulated practice profiles, three real differences of 0.8 standard deviations gave an AUC of 0.78 on new sessions after ten sessions of eight answers, compared with 0.57 for the previous five-neighbor vote. With differences as small as the published averages, both stayed near 0.5.
+
+**None of this shows that the app detects lies.** On the real false and true statements in the footage, a model of the same cues reached an AUC of 0.59 for new speakers. A control that saw only the video size, frame rate, bit rate and audio format also reached 0.59, and 0.90 on other clips of the same speaker. Any apparent success on those clips can come from how they were recorded.

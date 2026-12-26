@@ -5,12 +5,19 @@ struct Cue {
     const char *key;
     const char *name;
     double weight, scale;
+    double drop = 1; // How much a decrease counts against an increase.
 };
-static const Cue cues[] = {{"lips_pressed", "Lip press", 1, .25},     {"brow_lower", "Brow lowering", .8, .25},
-                           {"head_turn", "Head turn", .8, .35},       {"hand_motion", "Hand motion", .7, .35},
-                           {"torso_motion", "Torso motion", .5, .30}, {"blink", "Blink rate", 1, .25},
-                           {"pitch", "Voice pitch", 1, .15}};
-void Game::Track::update(double stamp, double v) {
+// Weights follow the mean effect sizes in DePaulo et al. 2003 (doi 10.1037/0033-2909.129.1.74),
+// relative to pitch at d = .21. Lip press .16, blinks .07, posture shifts .05, brow lowering .04, head
+// movement .02 and hand movement 0. Only pitch and lip press differ reliably between true and false
+// statements. The rest keep a small say because this person may be an exception.
+// Both reliable cues go up in false statements. Counting drops in full would hide a small rise, since
+// ordinary speech wanders to both sides of its mean.
+static const Cue cues[] = {{"lips_pressed", "Lip press", .75, .25, .25}, {"brow_lower", "Brow lowering", .2, .25},
+                           {"head_turn", "Head turn", .1, .35},          {"hand_motion", "Hand motion", .1, .35},
+                           {"torso_motion", "Torso motion", .25, .30},   {"blink", "Blink rate", .35, .25},
+                           {"pitch", "Voice pitch", 1, .15, .25}};
+void Game::Track::update(double stamp, double v, double bridge) {
     if (!std::isfinite(v) || stamp <= t)
         return;
     double dt = stamp - t;
@@ -22,7 +29,7 @@ void Game::Track::update(double stamp, double v) {
         history.clear();
         baseline.reset();
     } else {
-        if (dt <= .26)
+        if (dt <= bridge)
             observed += dt;
         if (dt > 1) {
             fast = v;
@@ -49,19 +56,22 @@ Game::Reading Game::Track::score(int i) {
     const double points = std::clamp((fast - base - .25 * noise) / std::max(scale, 1.5 * noise), 0., 1.);
     // A percentile requires actual observations. Compare both upward and
     // downward departures from the mean of this person's earlier samples.
+    auto departure = [&](double x) { return x < center ? cues[i].drop * (center - x) : x - center; };
     if (scored != filled) {
         const size_t count = history.size() - std::min(delay, history.size() - samples);
         center = std::accumulate(history.begin(), history.begin() + count, 0.) / count;
         unit = std::max(scale, 1.5 * noise);
         auto ref = std::make_shared<Baseline>();
         for (size_t j = 0; j < samples; ++j)
-            (*ref)[j] = std::abs(history[j * count / samples] - center) / unit;
+            (*ref)[j] = departure(history[j * count / samples]) / unit;
         baseline = ref;
         scored = filled;
     }
-    double change = std::abs(fast - center);
-    for (auto it = history.end() - hold; it != history.end(); ++it)
-        change = std::min(change, (*it > center) == (fast > center) ? std::abs(*it - center) : 0.);
+    double change = departure(fast);
+    // About half of running speech is voiced, so a second of voiced sound
+    // takes two. With less, ordinary intonation raises twice the false alarms.
+    for (auto it = history.end() - (i == 6 ? 2 * hold : hold); it != history.end(); ++it)
+        change = std::min(change, (*it > center) == (fast > center) ? departure(*it) : 0.);
     return {points, change / unit, baseline};
 }
 void Game::record(deque<Row> &q, double t, const vector<int> &valid, string note) {
@@ -80,7 +90,10 @@ void Game::record(deque<Row> &q, double t, const vector<int> &valid, string note
 }
 void Game::pitch(double t, double hz) {
     if (hz > 0) {
-        signals[6].update(t, hz);
+        // Fewer than half of the blocks in running speech are voiced. Count the
+        // consonants and short pauses between them, or ten seconds of talking
+        // would take most of half a minute.
+        signals[6].update(t, hz, 1.);
         record(audioRows, t, {6});
     } else
         record(audioRows, t, {}, "Waiting for clear speech");
@@ -100,7 +113,14 @@ void Game::audio(double t, const Json &m) {
     if (t <= conflict || (!pitchHistory.empty() && t <= pitchHistory.back().first))
         return;
     double hz = m.contains("pitch_hz") && m["pitch_hz"].is_number() ? m["pitch_hz"].get<double>() : 0.;
-    if (!(hz >= 65 && hz <= 500 && m.value("speech", false) && m.value("clip_fraction", 0.) < .01))
+    const bool clear = m.value("speech", false) && m.value("clip_fraction", 0.) < .01;
+    if (!(hz >= 65 && hz <= 500))
+        hz = 0;
+    // A consonant has no pitch but does not end the word. The last reading
+    // stands until speech stops or a second has passed.
+    if (clear && !hz)
+        return;
+    if (!clear)
         hz = 0;
     pitchHistory.emplace_back(t, hz);
     if (pitchHistory.size() > 400)
@@ -111,11 +131,14 @@ void Game::video(double t, const Json &v) {
     if (!videoRows.empty() && t <= videoRows.back().t)
         return;
     string quality = getstr(v, "quality");
-    bool reset = v.value("faces", 0) > 1 || v.value("poses", 0) > 1 || quality == "Face and pose disagree" ||
-                 quality == "Reacquiring face" || v.value("face_reset", false);
+    // Another person may be in view, or the face jumped. Start over.
+    const bool reset = v.value("faces", 0) > 1 || quality == "Face and pose disagree" || quality == "Reacquiring face";
     if (reset || (lastFace >= 0 && t - lastFace > 3))
         resetFace(t);
-    if (reset || !v.value("face", false)) {
+    // The tracker also restarts after a single missed frame or a second body
+    // without a second face. Most of these last a tenth of a second, so keep
+    // the baseline and only withhold the reading.
+    if (reset || v.value("face_reset", false) || !v.value("face", false)) {
         waitFace = lastFace < 0;
         record(videoRows, t, {}, "Need one visible face");
         return;

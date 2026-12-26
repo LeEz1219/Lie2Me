@@ -156,11 +156,11 @@ The dial appears during the round. The switch controls this card independently o
 
 | Display | How to read it |
 | --- | --- |
-| **Calibrating** | The app is collecting ten usable seconds. Pauses in tracking or intervals without a clear pitch can lengthen the wait. |
-| **Baseline change** | The app compares the size of current changes with 50 samples of your earlier behavior, starting with calibration and extending to the last minute. Changes in either direction count once they have lasted a second. A lasting change slowly becomes part of the reference. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
+| **Calibrating** | The app is collecting ten usable seconds. Pauses in tracking or silence can lengthen the wait. |
+| **Baseline change** | The app compares the size of current changes with 50 samples of your earlier behavior, starting with calibration and extending to the last minute. Changes in either direction count once they have lasted a second, or two seconds of speech for pitch, but a drop in pitch or lip press counts a quarter as much as a rise. A lasting change slowly becomes part of the reference. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
 | **Using** and **Most changed** | The first line identifies available signals. The second highlights up to three changes contributing most strongly. The mix can include lip press, lowered brows, head turn, hand or torso motion, blink rate and voice pitch. |
 | **Near your usual range** | The contributing signals are close to the starting reference. A measured zero is possible. |
-| **Scripted lie match** | The main dial now ranks resemblance to earlier scripted examples. Read the nearby vote count and the smaller **Baseline change** line separately. See the [game instructions](#6-play-the-scripted-comparison-game). |
+| **Scripted lie match** | The main dial now shows how closely the last eight seconds match your scripted false examples. 50% favors neither answer. Read the held-out result and the smaller **Baseline change** line separately. See the [game instructions](#6-play-the-scripted-comparison-game). |
 | **—** | The app lacks a fresh, usable reading. Wait for the status to clear before interpreting the dial. |
 
 Choose **Recalibrate** during a running session to establish a fresh baseline after changing position or equipment. Turning the meter off clears the baseline. Turning it back on starts again. Start a separate session and use a separate practice profile when switching people. Recalibration alone leaves saved examples intact.
@@ -216,7 +216,7 @@ You need one willing participant, a consistent recording setup and a set of harm
 
 ### Save one example
 
-1. Allow the participant to complete a turn with at least eight steady seconds of usable input. Avoid including two different answers in the same window.
+1. Start with about half a minute of ordinary conversation. The scripted comparison judges each answer against the rest of its session. Then allow the participant to complete a turn with at least eight steady seconds of usable input. Avoid including two different answers in the same window.
 2. Open **Practice lab** while the session runs and click **Label last 8 seconds**. Check **Window ending at** to confirm the time. This captures the preceding window for labeling. The session continues.
 3. For **Scripted false**, select **Yes** for a deliberately false answer and **No** for a known true answer. Leave it on **Skip** if the answer is unknown.
 4. For **Stressed**, **Happy**, **Sad**, **Angry**, **Surprised**, **Fearful**, **Disgusted**, **Neutral**, **Calm**, **Tired** and **Focused**, use the participant's own answers. **No** records an explicit negative. **Skip** leaves that label unanswered. A person can report several feelings in one window.
@@ -239,17 +239,18 @@ These are minimum counts for the example schedule. **Each label** needs at least
 
 ### Understand the three numbers
 
-**1. Yes / nearby and Share.** The app finds the five most similar earlier examples for a label and includes any ties at the boundary. Three Yes labels out of five give a 60% share. For Stressed this means three earlier windows were labeled stressed. It says nothing about the intensity of stress now.
+**1. Yes / nearby and Share.** For every label except Scripted false, the app finds the five most similar earlier examples for a label and includes any ties at the boundary. Three Yes labels out of five give a 60% share. For Stressed this means three earlier windows were labeled stressed. It says nothing about the intensity of stress now.
 
-**2. Held-out BA.** Balanced accuracy checks earlier sessions one at a time against the others. It averages how often each answer was classified correctly. For example, 5 of 6 Yes and 3 of 6 No correct give about 67% BA. A constant answer scores 50% when both answers are present. Tied votes count as No. Review both error counts in **Reference coverage**. In this example the No answers were correct only half the time, so the scripted dial would still be unavailable.
+**2. Held-out BA.** Balanced accuracy checks earlier sessions one at a time against the others. It averages how often each answer was classified correctly. For example, 5 of 6 Yes and 3 of 6 No correct give about 67% BA. A constant answer scores 50% when both answers are present. Tied votes count as No. Review both error counts in **Reference coverage**. In this example the No answers were correct only half the time, so the scripted dial would be unavailable.
 
-**3. Scripted lie match.** The dial compares today's share of nearby scripted-false examples with shares obtained on held-out practice windows. If 12 earlier shares were lower and four were equal out of 20, the rank is at the 70th percentile because ties count half. This rank can differ from the nearby share and from **Baseline change**. The app requires at least six held-out examples of each answer and more correct than incorrect predictions for each answer. Even a qualifying result can reflect the prompts, room or delivery.
+**3. Scripted lie match.** The dial combines how far pitch, lip press, blinks, head angles and the other cues moved from the rest of this session. The percentage is calibrated on held-out sessions. At 80%, about four in five similar practice windows were scripted false, if both answers are equally common. The app requires at least six held-out examples of each answer, more correct than incorrect predictions for each answer and a difference that luck would rarely produce. Expect to need more than the minimum. Even a qualifying result can reflect the prompts, room or delivery.
 
 | If the app says | What to try |
 | --- | --- |
 | **Need more labels** or **Add practice labels** | Review the Yes and No counts for this label across sessions. |
 | **Different inputs** or **Check practice inputs** | Restore the previous combination of camera, microphone and body framing. |
 | **Outside range**, **Unfamiliar** or **Check practice range** | This window is too far from familiar examples. Check the setup or collect representative examples. |
+| **Learning this session** | The match needs about 23 seconds of the current session first. |
 | **Review practice results** | Inspect the held-out mistakes. The app may have enough examples for nearby votes while the stricter dial checks remain unmet. |
 
 If the scripted comparison is unavailable, the meter can continue to show baseline change. See [Practice lab calculations](REFERENCE.md) for the full rules.

@@ -124,7 +124,7 @@ Changing a checkpoint is an interface change until proven otherwise. Check prove
 * [Processor policy](include/processor.hpp) persists a class. FMAE Automatic tries discrete then integrated then CPU. An explicit class cannot silently cross to the other GPU class. CPU is the final fallback for a usable model. Apple Metal devices are classified as integrated. Whisper independently checks whether CUDA or Apple's MPS supports the requested class and precision. Its first failed GPU decoding window can retry on CPU. Inspect the report fields `processor_preference`, `expression_processor`, `expression_device_name` and `audio_device` together.
 * [Visual decoding](src/visual_decoder.cpp) tracks blank and nonblank CTC path mass. Adjacent repeated tokens may collapse, whereas an intervening blank can produce a second symbol. A beam approximation limits candidate growth. Joint decoding adds information from encoder states and a learned sequence decoder. See [visual speech](VISUAL-SPEECH.md) for interfaces and failure cases.
 * [The change meter](src/game.cpp) tracks lip press, brow lowering, head turn, hand motion, torso motion, blink and pitch when supported. It samples a baseline at 0.2-second steps of usable observation time. Fast smoothing, background adaptation and the trailing one-minute reference serve different purposes. The displayed rank uses normalized departures and a deadband. A change in camera angle, lighting or activity can cause a real change in the measured signal.
-* [Practice](src/reference.cpp) groups examples by available feature keys and known labels. It scales coordinates using the training fold, includes cutoff ties around five neighbors, and excludes an entire original session during validation. Saving more examples from the same recording cannot create more independent sessions. Live feedback and profile status have distinct gates. See [the reference specification](REFERENCE.md).
+* [Practice](src/reference.cpp) groups examples by available feature keys and known labels. It scales coordinates using the training fold, includes cutoff ties around five neighbors, and excludes an entire original session during validation. The scripted label uses a linear score on changes from the session norm instead. Saving more examples from the same recording cannot create more independent sessions. Live feedback and profile status have distinct gates. See [the reference specification](REFERENCE.md).
 * [Stats](src/stats.cpp) separately aggregates per-frame observations, block measurements and time windows. [Export](src/export.cpp) builds printable and machine-readable derivatives without saving the raw streams. The temporary live meter is omitted. Notes, transcript text and labels can still be sensitive. Keep profiles separate.
 
 ## Build and verification entry points
@@ -222,8 +222,8 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 | [`millis`](src/export.cpp#L89), [`clockText`](src/export.cpp#L93), [`at`](src/export.cpp#L103), [`count`](src/export.cpp#L104) | Convert timestamps into clock strings, look up indexed rows and extract counts. Shared rounding prevents conflicting subtitle and page times. |
 | [`table`](src/export.cpp#L106), [`csv`](src/export.cpp#L122), [`finalCues`](src/export.cpp#L153), [`subtitles`](src/export.cpp#L166) | Create tables, quote CSV data, retain finalized cues and produce per-track SubRip text. Superseded drafts would otherwise duplicate speech. |
 | [`chart`](src/export.cpp#L190), [`expressionSummary`](src/export.cpp#L246), [`comparison`](src/export.cpp#L276) | Draw inline charts and summarize expressions and participant comparisons. Keeping visualization self-contained allows offline reading. |
-| [`timing`](src/export.cpp#L296), [`countsTable`](src/export.cpp#L314), [`report`](src/export.cpp#L320) | Format timing and count details and assemble the printable HTML document. Diagnostic context travels with results. |
-| [`prepare`](src/export.cpp#L459), [`export_bundle`](src/export.cpp#L472) | Prepare export content and write it into a new report directory, cleaning incomplete output after errors. Export should never overwrite an earlier session. |
+| [`timing`](src/export.cpp#L298), [`countsTable`](src/export.cpp#L316), [`report`](src/export.cpp#L322) | Format timing and count details and assemble the printable HTML document. Diagnostic context travels with results. |
+| [`prepare`](src/export.cpp#L461), [`export_bundle`](src/export.cpp#L474) | Prepare export content and write it into a new report directory, cleaning incomplete output after errors. Export should never overwrite an earlier session. |
 
 ### [src/expression.cpp](src/expression.cpp)
 
@@ -258,10 +258,10 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`Game::Track::update`](src/game.cpp#L13), [`Game::Track::score`](src/game.cpp#L46) | Accumulate usable time, maintain fast and background estimates, keep a trailing minute of samples, reduce it to fifty and normalize change that has lasted a second. Both upward and downward deviations can move the percentile. The strongest absolute changes supply the highlights. |
-| [`Game::record`](src/game.cpp#L67) | Assemble timestamped readings from sufficiently recent, calibrated signals. Sharing immutable snapshots prevents later samples from changing the baseline attached to an earlier reading. |
-| [`Game::pitch`](src/game.cpp#L81), [`Game::resetFace`](src/game.cpp#L88), [`Game::audio`](src/game.cpp#L99), [`Game::video`](src/game.cpp#L110) | Update pitch, clear face-specific history on loss, and ingest gated audio and video observations. The meter never observes a truth label. |
-| [`Game::empty`](src/game.cpp#L163), [`Game::state`](src/game.cpp#L171) | Construct an explicit unavailable state or combine fresh cues and rank the current change against their baseline. A gap or insufficient evidence should yield no score. |
+| [`Game::Track::update`](src/game.cpp#L20), [`Game::Track::score`](src/game.cpp#L53) | Accumulate usable time, maintain fast and background estimates, keep a trailing minute of samples, reduce it to fifty and normalize change that has lasted a second. Both upward and downward deviations can move the percentile. Drops in pitch and lip press count for less. The strongest absolute changes supply the highlights. |
+| [`Game::record`](src/game.cpp#L77) | Assemble timestamped readings from sufficiently recent, calibrated signals. Sharing immutable snapshots prevents later samples from changing the baseline attached to an earlier reading. |
+| [`Game::pitch`](src/game.cpp#L91), [`Game::resetFace`](src/game.cpp#L101), [`Game::audio`](src/game.cpp#L112), [`Game::video`](src/game.cpp#L130) | Update pitch, clear face-specific history on loss, and ingest gated audio and video observations. The meter never observes a truth label. |
+| [`Game::empty`](src/game.cpp#L186), [`Game::state`](src/game.cpp#L194) | Construct an explicit unavailable state or combine fresh cues and rank the current change against their baseline. A gap or insufficient evidence should yield no score. |
 
 ### [src/lips.cpp](src/lips.cpp)
 
@@ -344,39 +344,41 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`measurements`](src/reference.cpp#L17), [`validate_labels`](src/reference.cpp#L34), [`session_key`](src/reference.cpp#L42) | Sort and validate finite feature values, restrict labels to known Boolean keys and map session identifiers to stable digests. Consistent order lets numeric distances mean the same thing across files. |
-| [`Validation::permitsRank`](src/reference.cpp#L55), [`Validation::accuracy`](src/reference.cpp#L58), [`Counts::status`](src/reference.cpp#L67), [`Counts::rank`](src/reference.cpp#L79) | Gate display using per-class support and accuracy. Compute balanced accuracy, expose validation counts and decide which comparisons can be ranked. |
-| [`weights`](src/reference.cpp#L93), [`inclusive`](src/reference.cpp#L111), [`Nearest::yes`](src/reference.cpp#L116), [`nearest`](src/reference.cpp#L123) | Construct feature scales, retain equal-distance neighbors and count positive votes after excluding ineligible observations. A tie at the cutoff must not depend on insertion order. |
-| [`Profile::fit_group`](src/reference.cpp#L159), [`Profile::fit`](src/reference.cpp#L207) | Fit within compatible feature schemas and labels, withholding a session when measuring generalization. Vectors with different missing features cannot simply be subtracted. |
-| [`ReferenceSnapshot::Impl::Impl`](src/reference.cpp#L227), [`ReferenceSnapshot::Impl::status`](src/reference.cpp#L248), [`ReferenceSnapshot::ReferenceSnapshot`](src/reference.cpp#L265), [`ReferenceSnapshot::estimate`](src/reference.cpp#L267) | Hold a fitted view of saved examples, expose coverage and produce estimates for compatible new observations. Fixed snapshots avoid learning from a session while scoring it. |
-| [`ReferenceStore::ReferenceStore`](src/reference.cpp#L316), [`ReferenceStore::current_locked`](src/reference.cpp#L350), [`ReferenceStore::status`](src/reference.cpp#L355), [`ReferenceStore::snapshot`](src/reference.cpp#L360) | Load stored observations, rebuild the cached view under lock when needed and return its status or a stable snapshot. |
-| [`ReferenceStore::add`](src/reference.cpp#L372), [`ReferenceStore::clear`](src/reference.cpp#L393) | Validate and persist new examples or clear the store and invalidate cached comparisons. Changes to the persistent examples apply to future snapshots. |
+| [`measurements`](src/reference.cpp#L20), [`validate_labels`](src/reference.cpp#L46), [`session_key`](src/reference.cpp#L54) | Sort and validate finite feature values, restrict labels to known Boolean keys and map session identifiers to stable digests. Consistent order lets numeric distances mean the same thing across files. |
+| [`Validation::accuracy`](src/reference.cpp#L67), [`Counts::status`](src/reference.cpp#L76), [`Counts::rank`](src/reference.cpp#L88) | Compute balanced accuracy, expose validation counts and pick the measurement set to report. |
+| [`weights`](src/reference.cpp#L102), [`inclusive`](src/reference.cpp#L120), [`Nearest::yes`](src/reference.cpp#L125), [`nearest`](src/reference.cpp#L132) | Construct feature scales, retain equal-distance neighbors and count positive votes after excluding ineligible observations. A tie at the cutoff must not depend on insertion order. |
+| [`Profile::fit_group`](src/reference.cpp#L167), [`Profile::fit`](src/reference.cpp#L213) | Fit within compatible feature schemas and labels, withholding a session when measuring generalization. Vectors with different missing features cannot simply be subtracted. |
+| [`Scripted::fit_linear`](src/reference.cpp#L268), [`Scripted::calibrate`](src/reference.cpp#L316), [`Scripted::beatsChance`](src/reference.cpp#L337), [`Scripted::fit`](src/reference.cpp#L354) | Combine the cues of a scripted answer into one score, calibrate it on held-out sessions and decide whether the answers can be told apart at all. |
+| [`ReferenceSnapshot::Impl::Impl`](src/reference.cpp#L469), [`ReferenceSnapshot::Impl::status`](src/reference.cpp#L493), [`ReferenceSnapshot::ReferenceSnapshot`](src/reference.cpp#L515), [`ReferenceSnapshot::estimate`](src/reference.cpp#L517) | Hold a fitted view of saved examples, expose coverage and produce estimates for compatible new observations. Fixed snapshots avoid learning from a session while scoring it. |
+| [`ReferenceStore::ReferenceStore`](src/reference.cpp#L563), [`ReferenceStore::current_locked`](src/reference.cpp#L601), [`ReferenceStore::status`](src/reference.cpp#L606), [`ReferenceStore::snapshot`](src/reference.cpp#L611) | Load stored observations, rebuild the cached view under lock when needed and return its status or a stable snapshot. |
+| [`ReferenceStore::add`](src/reference.cpp#L623), [`ReferenceStore::clear`](src/reference.cpp#L648) | Validate and persist new examples or clear the store and invalidate cached comparisons. Changes to the persistent examples apply to future snapshots. |
 
 ### [src/session.cpp](src/session.cpp)
 
 | Source entry | Behavior and rationale |
 | --- | --- |
 | [`latency`](src/session.cpp#L15), [`chronological`](src/session.cpp#L35), [`increment`](src/session.cpp#L43), [`uniqueCounts`](src/session.cpp#L44) | Normalize delay diagnostics, sort results by source time, update counters and count distinct captions. A caption revision is different from another utterance. |
-| [`Session::Impl::Impl`](src/session.cpp#L91), [`Session::Impl::warn`](src/session.cpp#L98), [`Session::Impl::skip`](src/session.cpp#L104), [`Session::Impl::cancel`](src/session.cpp#L119) | Construct the per-session graph, collect warnings and skips and propagate stop to workers and any recovery pass. |
-| [`Session::Impl::clock`](src/session.cpp#L129), [`Session::Impl::stale`](src/session.cpp#L143), [`Session::Impl::refTime`](src/session.cpp#L147) | Compute presentation and measurement clocks, detect stale streams and choose a reference timestamp grounded in captured data. Wall time and source time can diverge. |
-| [`Session::Impl::compare`](src/session.cpp#L148), [`Session::Impl::refLoop`](src/session.cpp#L157) | Schedule comparison windows and run participant matching on a separate consumer. A latest-only queue keeps expensive reference work off the tracker. |
-| [`Session::Impl::veto`](src/session.cpp#L176), [`Session::Impl::publish`](src/session.cpp#L194) | Veto incompatible visual intervals and merge incoming caption drafts or final rows by identity. A new result must not resurrect a vetoed interval. |
-| [`Session::Impl::loadTrack`](src/session.cpp#L241), [`Session::Impl::init`](src/session.cpp#L285) | Start only requested models with usable tracks, isolate load errors, and overlap independent initialization where possible. Vision must exist before the expression extension. |
-| [`Session::Impl::tracked`](src/session.cpp#L336), [`Session::Impl::videoLoop`](src/session.cpp#L398), [`Session::Impl::audioLoop`](src/session.cpp#L450) | Consume tracked measurements, process frames in the vision worker and decode utterances in the audio worker. Each publishes through synchronized session state. |
-| [`Session::Impl::submit`](src/session.cpp#L483), [`Session::Impl::pace`](src/session.cpp#L498), [`Session::Impl::input`](src/session.cpp#L509) | Submit bounded speech work, pace ordinary file playback and build media callbacks. Fast analysis can wait for capacity where live input cannot. |
-| [`Session::Impl::captureLoop`](src/session.cpp#L535) | Drive one selected input with error and termination handling so consumers can drain when capture stops. |
-| [`Session::Impl::repair`](src/session.cpp#L613) | Conditionally rerun an intact recording without the real-time deadline. Accept only complete frame, audio, model and drop checks. Retain first-pass diagnostics on failure or cancellation. |
-| [`Session::Impl::run`](src/session.cpp#L716) | Orchestrate startup, feeding, queue closure, worker joins, optional recovery and terminal state. Finishing input precedes completion of outstanding inference. |
-| [`Session::Impl::ack`](src/session.cpp#L832), [`Session::Impl::state`](src/session.cpp#L844), [`Session::Impl::action`](src/session.cpp#L974) | Acknowledge delivered changes, build UI or report snapshots and apply allowed mutations such as stopping, adding notes or saving a label. Report generation excludes the live game meter. |
-| [`Session::Session`](src/session.cpp#L1044), [`Session::~Session`](src/session.cpp#L1045), [`Session::run`](src/session.cpp#L1046), [`Session::done`](src/session.cpp#L1047), [`Session::cancel`](src/session.cpp#L1048) | Own the opaque implementation, run it on the caller's worker, report completion and propagate shutdown. Clients do not manipulate individual worker locks. |
-| [`Session::state`](src/session.cpp#L1049), [`Session::action`](src/session.cpp#L1050) | Forward read-only snapshots and interactive requests through a narrow facade shared by both desktop hosts. |
+| [`Session::Impl::Impl`](src/session.cpp#L96), [`Session::Impl::warn`](src/session.cpp#L103), [`Session::Impl::skip`](src/session.cpp#L109), [`Session::Impl::cancel`](src/session.cpp#L124) | Construct the per-session graph, collect warnings and skips and propagate stop to workers and any recovery pass. |
+| [`Session::Impl::clock`](src/session.cpp#L134), [`Session::Impl::stale`](src/session.cpp#L148), [`Session::Impl::refTime`](src/session.cpp#L152) | Compute presentation and measurement clocks, detect stale streams and choose a reference timestamp grounded in captured data. Wall time and source time can diverge. |
+| [`Session::Impl::compare`](src/session.cpp#L153), [`Session::Impl::refLoop`](src/session.cpp#L169) | Schedule comparison windows and run participant matching on a separate consumer. A latest-only queue keeps expensive reference work off the tracker. |
+| [`Session::Impl::veto`](src/session.cpp#L190), [`Session::Impl::publish`](src/session.cpp#L208) | Veto incompatible visual intervals and merge incoming caption drafts or final rows by identity. A new result must not resurrect a vetoed interval. |
+| [`Session::Impl::loadTrack`](src/session.cpp#L255), [`Session::Impl::init`](src/session.cpp#L299) | Start only requested models with usable tracks, isolate load errors, and overlap independent initialization where possible. Vision must exist before the expression extension. |
+| [`Session::Impl::tracked`](src/session.cpp#L350), [`Session::Impl::videoLoop`](src/session.cpp#L412), [`Session::Impl::audioLoop`](src/session.cpp#L464) | Consume tracked measurements, process frames in the vision worker and decode utterances in the audio worker. Each publishes through synchronized session state. |
+| [`Session::Impl::submit`](src/session.cpp#L497), [`Session::Impl::pace`](src/session.cpp#L512), [`Session::Impl::input`](src/session.cpp#L523) | Submit bounded speech work, pace ordinary file playback and build media callbacks. Fast analysis can wait for capacity where live input cannot. |
+| [`Session::Impl::captureLoop`](src/session.cpp#L549) | Drive one selected input with error and termination handling so consumers can drain when capture stops. |
+| [`Session::Impl::repair`](src/session.cpp#L629) | Conditionally rerun an intact recording without the real-time deadline. Accept only complete frame, audio, model and drop checks. Retain first-pass diagnostics on failure or cancellation. |
+| [`Session::Impl::run`](src/session.cpp#L732) | Orchestrate startup, feeding, queue closure, worker joins, optional recovery and terminal state. Finishing input precedes completion of outstanding inference. |
+| [`Session::Impl::ack`](src/session.cpp#L848), [`Session::Impl::state`](src/session.cpp#L860), [`Session::Impl::action`](src/session.cpp#L990) | Acknowledge delivered changes, build UI or report snapshots and apply allowed mutations such as stopping, adding notes or saving a label. Report generation excludes the live game meter. |
+| [`Session::Session`](src/session.cpp#L1061), [`Session::~Session`](src/session.cpp#L1062), [`Session::run`](src/session.cpp#L1063), [`Session::done`](src/session.cpp#L1064), [`Session::cancel`](src/session.cpp#L1065) | Own the opaque implementation, run it on the caller's worker, report completion and propagate shutdown. Clients do not manipulate individual worker locks. |
+| [`Session::state`](src/session.cpp#L1066), [`Session::action`](src/session.cpp#L1067) | Forward read-only snapshots and interactive requests through a narrow facade shared by both desktop hosts. |
 
 ### [src/stats.cpp](src/stats.cpp)
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`Stats::record`](src/stats.cpp#L7), [`Stats::video`](src/stats.cpp#L35), [`Stats::audio`](src/stats.cpp#L50) | Record per-signal aggregates and feed video and audio measurements on their respective source clocks. A missing metric does not count as a zero. |
-| [`Stats::features`](src/stats.cpp#L74), [`Stats::summary`](src/stats.cpp#L123), [`Stats::timeline`](src/stats.cpp#L146) | Assemble window features for participant comparison, summarize the session and emit one-second timeline rows. These products have different time horizons. |
+| [`Stats::record`](src/stats.cpp#L7), [`Stats::video`](src/stats.cpp#L42), [`Stats::audio`](src/stats.cpp#L57) | Record per-signal aggregates and feed video and audio measurements on their respective source clocks. A missing metric does not count as a zero. |
+| [`Stats::features`](src/stats.cpp#L81), [`Stats::summary`](src/stats.cpp#L236), [`Stats::timeline`](src/stats.cpp#L259) | Assemble window features for participant comparison, summarize the session and emit one-second timeline rows. These products have different time horizons. |
+| [`Stats::cues`](src/stats.cpp#L130), [`SessionNorm::add`](src/stats.cpp#L212), [`SessionNorm::relative`](src/stats.cpp#L216) | Measure the cues for the scripted comparison and subtract the mean of earlier windows in the session. A cue that is missing for part of the window does not discard the others. |
 
 ### [src/util.cpp](src/util.cpp)
 
@@ -461,7 +463,7 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`Game::Game`](include/game.hpp#L48) | Record whether the session has video. Signal selection and readiness depend on the input tracks. |
+| [`Game::Game`](include/game.hpp#L50) | Record whether the session has video. Signal selection and readiness depend on the input tracks. |
 
 ### [include/lips_benchmark.hpp](include/lips_benchmark.hpp)
 
@@ -499,7 +501,7 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`Stats::Metric::add`](include/stats.hpp#L9), [`Stats::clock`](include/stats.hpp#L38) | Add an observation to metric accumulators and align the feature clock with the streams in use. Time windows must be comparable across sources. |
+| [`Stats::Metric::add`](include/stats.hpp#L9), [`Stats::clock`](include/stats.hpp#L40) | Add an observation to metric accumulators and align the feature clock with the streams in use. Time windows must be comparable across sources. |
 
 ### [include/util.hpp](include/util.hpp)
 
@@ -530,9 +532,9 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 | [`inputFailure`](ui/app.js#L234), [`update`](ui/app.js#L240) | Surface input-specific recovery suggestions and reconcile a new snapshot with controls, live cards and completion state. |
 | [`displayTable`](ui/app.js#L324), [`captionLine`](ui/app.js#L330), [`showPages`](ui/app.js#L334), [`poll`](ui/app.js#L354) | Format rows and caption lines, page through long lists and request updates. Revision-aware rendering avoids duplicating provisional text. |
 | [`table`](ui/app.js#L416), [`matchHTML`](ui/app.js#L417), [`changeGame`](ui/app.js#L423), [`ordinal`](ui/app.js#L447), [`renderGame`](ui/app.js#L451) | Present comparison tables, control the experimental meter, form ordinal labels and display the percentile with current evidence. Clear accessibility values when unavailable. |
-| [`practiceRows`](ui/app.js#L526), [`renderRef`](ui/app.js#L538), [`dialog`](ui/app.js#L552) | Present participant examples and validation status, and use the shared dialog for confirmation or structured inputs. The native layer rechecks every mutation. |
-| [`gaugeVisible`](ui/app.js#L579), [`smokePreview`](ui/app.js#L586), [`shown`](ui/app.js#L588), [`smokeLayout`](ui/app.js#L601), [`smokeExpressions`](ui/app.js#L612), [`smokeMeter`](ui/app.js#L641), [`checkSmoke`](ui/app.js#L660) | Exercise loading state, preview, visibility, arrangement, expression and meter display with controlled inputs, then combine completion assertions for the native test. |
-| [`init`](ui/app.js#L687) | Fetch the initial state, restore saved settings, populate model and input controls and enable the optional smoke sequence. Event handlers in this file implement the transitions discussed above. |
+| [`practiceRows`](ui/app.js#L525), [`renderRef`](ui/app.js#L537), [`dialog`](ui/app.js#L551) | Present participant examples and validation status, and use the shared dialog for confirmation or structured inputs. The native layer rechecks every mutation. |
+| [`gaugeVisible`](ui/app.js#L578), [`smokePreview`](ui/app.js#L585), [`shown`](ui/app.js#L587), [`smokeLayout`](ui/app.js#L600), [`smokeExpressions`](ui/app.js#L611), [`smokeMeter`](ui/app.js#L640), [`checkSmoke`](ui/app.js#L659) | Exercise loading state, preview, visibility, arrangement, expression and meter display with controlled inputs, then combine completion assertions for the native test. |
+| [`init`](ui/app.js#L686) | Fetch the initial state, restore saved settings, populate model and input controls and enable the optional smoke sequence. Event handlers in this file implement the transitions discussed above. |
 
 ### [ui/icons.js](ui/icons.js)
 
@@ -641,7 +643,7 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 | Source entry | Behavior and rationale |
 | --- | --- |
 | [`Temp::Temp`](tests/test_core.cpp#L16), [`Temp::~Temp`](tests/test_core.cpp#L17), [`desktopSettings`](tests/test_core.cpp#L22) | Use a temporary directory to test independent setting changes and invalid values without touching a real profile. |
-| [`weights`](tests/test_core.cpp#L80), [`game`](tests/test_core.cpp#L100), [`channelLimits`](tests/test_core.cpp#L269), [`session`](tests/test_core.cpp#L314), [`main`](tests/test_core.cpp#L424) | Check weight handling, meter behavior, bounded queues and a synthetic end-to-end session, including cancellation. |
+| [`weights`](tests/test_core.cpp#L80), [`game`](tests/test_core.cpp#L100), [`channelLimits`](tests/test_core.cpp#L387), [`session`](tests/test_core.cpp#L432), [`main`](tests/test_core.cpp#L542) | Check weight handling, meter behavior, bounded queues and a synthetic end-to-end session, including cancellation. |
 
 ### [tests/test_export.cpp](tests/test_export.cpp)
 
@@ -683,7 +685,7 @@ The index covers 692 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`require`](tests/test_reference.cpp#L7), [`expect_error`](tests/test_reference.cpp#L11), [`Scratch::~Scratch`](tests/test_reference.cpp#L20), [`collect`](tests/test_reference.cpp#L26), [`test_profile`](tests/test_reference.cpp#L38), [`test_ties`](tests/test_reference.cpp#L105), [`test_persistence`](tests/test_reference.cpp#L133), [`main`](tests/test_reference.cpp#L202) | Build labeled windows in a scratch profile and check admission, ties, withheld sessions and persistence. Remove examples on teardown. |
+| [`require`](tests/test_reference.cpp#L7), [`expect_error`](tests/test_reference.cpp#L11), [`Scratch::~Scratch`](tests/test_reference.cpp#L20), [`collect`](tests/test_reference.cpp#L28), [`test_profile`](tests/test_reference.cpp#L40), [`test_ties`](tests/test_reference.cpp#L113), [`test_persistence`](tests/test_reference.cpp#L141), [`main`](tests/test_reference.cpp#L279) | Build labeled windows in a scratch profile and check admission, ties, withheld sessions and persistence. Remove examples on teardown. |
 
 ### [tests/test_vision.cpp](tests/test_vision.cpp)
 
