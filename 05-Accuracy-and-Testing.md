@@ -109,7 +109,7 @@ $$
 \frac{100}{50}\sum_{j=1}^{50}\mathbf{1}[b_j+0.025W \lt m].
 $$
 
-A constant trace gives zero. Missing or stale observations can suspend scoring. Test jitter just inside and outside the margin, equal upward and downward changes, a switched participant, long gaps and changes in which signals qualify. Estimate false excursions per quiet minute and recovery time after a standardized movement. Adjacent smoothed samples are correlated. A rank of 90 means 45 reference values cleared the comparison margin, with no implication of a 90% probability of deception.
+A constant trace gives zero. Missing or stale observations can suspend scoring. Test jitter just inside and outside the margin, upward and downward changes, a switched participant, long gaps and changes in which signals qualify. Estimate false excursions per quiet minute and recovery time after a standardized movement. Adjacent smoothed samples are correlated. A rank of 90 means 45 reference values cleared the comparison margin, with no implication of a 90% probability of deception.
 
 The cue weights follow the mean effect sizes in [DePaulo et al. 2003](https://doi.org/10.1037/0033-2909.129.1.74). A drop in pitch or lip press is multiplied by a quarter in both $m$ and $b_j$. A face lost for up to three seconds keeps the baseline.
 

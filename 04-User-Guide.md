@@ -41,7 +41,7 @@ If this is a fresh installation, [prepare the models](#2-open-the-app-and-prepar
 2. Set the camera on a stable surface near eye level. Light your face from the front. Keep one person in view with eyes and mouth unobstructed. Keep the shoulders and wrists visible if you plan to try gestures.
 3. Leave **GPU · Auto** selected and **Lie Meter** switched **On**. If you will speak English and want audio captions, enable **Audio is English**. Click **Start session**.
 4. When **Live** appears, spend at least ten usable seconds sitting normally. For a microphone round, speak naturally throughout calibration. Say a familiar sentence such as “I put my keys on the table this morning.” Wait for **Baseline change** to show a percentile.
-5. Repeat the sentence. Then change one thing at a time. Turn your head slightly, raise a hand, or repeat the sentence with a higher pitch. Return to your starting position between changes. Watch **Most changed** and the **Movement** bars.
+5. Repeat the sentence. Then change one thing at a time. Turn your head slightly, raise a hand, or repeat the sentence with a higher pitch. Return to your starting position between changes. Watch **Most changed** and the **Movement** bars. The dial responds most to a higher pitch and pressed lips. A turned head or raised hand moves its own bar more than the dial.
 6. Click **Add note** in the **Event log**, type “Raised left hand” and submit it. Say the original sentence again while sitting still. Compare the dial with your earlier reading.
 7. Click **End session** and wait for **Session summary**. Check how much time your face, mouth and wrists were visible. To keep the results, click **Export report** before choosing **New session**.
 
@@ -49,7 +49,7 @@ If this is a fresh installation, [prepare the models](#2-open-the-app-and-prepar
 
 *The green face is the standby illustration. Choose the camera and microphone below it. The live picture begins when you start the session.*
 
-Try making the dial move while saying something true. Then keep a steady delivery while saying something obviously imaginary. The useful question is which visible movement or voice change accompanied the reading. The answer may be as simple as a glance away from the camera.
+Try making the dial move while saying something true. Then keep a steady delivery while saying something obviously imaginary. The useful question is which visible movement or voice change accompanied the reading. The answer may be as simple as a livelier tone of voice.
 
 ## 2. Open the app and prepare the models
 
@@ -163,6 +163,8 @@ The dial appears during the round. The switch controls this card independently o
 | **Scripted lie match** | The main dial now shows how closely the last eight seconds match your scripted false examples. 50% favors neither answer. Read the held-out result and the smaller **Baseline change** line separately. See the [game instructions](#6-play-the-scripted-comparison-game). |
 | **—** | The app lacks a fresh, usable reading. Wait for the status to clear before interpreting the dial. |
 
+A face lost for up to three seconds pauses the reading and keeps the calibration. A second face, a sudden jump or a longer absence starts it over. The downloadable v0.1.2 ZIP has an earlier meter that shows a percentile in both modes and starts over whenever the face is lost.
+
 Choose **Recalibrate** during a running session to establish a fresh baseline after changing position or equipment. Turning the meter off clears the baseline. Turning it back on starts again. Start a separate session and use a separate practice profile when switching people. Recalibration alone leaves saved examples intact.
 
 ### English captions
@@ -236,6 +238,8 @@ A simple schedule is two true and two deliberately false examples per session fo
 | Session 4 | Use prior examples | Use prior examples | Play fresh turns and compare the readings with the assigned answers. |
 
 These are minimum counts for the example schedule. **Each label** needs at least six Yes and six No examples across at least three sessions, with each answer present in at least two sessions. Only comparable measurements count together. The same requirements apply separately to stress or another self-reported label. More varied sessions can make the comparison more informative.
+
+The scripted dial usually needs more than the minimum. In simulations with clear differences, it appeared for about six in ten participants after 40 answers across five sessions and for nearly all after 80 across ten. If a person's answers show no usable difference, it usually stays hidden however many you save.
 
 ### Understand the three numbers
 

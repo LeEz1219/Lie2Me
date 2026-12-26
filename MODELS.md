@@ -4,7 +4,7 @@ A fully prepared checkout has 15 files under `models/`. Git tracks the [catalog]
 
 ## In the desktop app
 
-Use **Model setup** to choose which models run. The choices apply to your next session and persist in your local profile. Turn a model off to skip it without deleting its files. The Lie Meter may still use the speech detector to measure pitch when audio transcription is off.
+Use **Model setup** to choose which models run. The choices apply to your next session and persist in your local profile. Turn a model off to skip it without deleting its files. The Lie Meter and Practice lab may still use the speech detector to measure pitch when audio transcription is off.
 
 **FMAE ViT-Large** is the default facial expression model. It needs **Face & body tracking** to locate the face. Turn off FMAE to use the faster MobileFaceNet model included with tracking. Turning off tracking pauses both classifiers and preserves your FMAE preference.
 
