@@ -144,7 +144,7 @@ A steady 25–30 frames per second is a useful goal for video. For lip reading, 
 
 ### Preview and tracking
 
-The status changes from **Standby** through **Loading** to **Live**. The timer shows session time. For a file, the progress bar follows the recording. Watch the message at the bottom of the preview. **Face tracked** indicates that the visible face passed the current checks. **Move closer to the camera**, **Look toward the camera** and **Check eye visibility** are prompts to adjust the scene.
+The status changes from **Standby** through **Loading** to **Live**. The timer shows session time. For a file, the progress bar follows the recording. Watch the message at the bottom of the preview. **Face tracked** indicates that the visible face passed the current checks. **Move closer to the camera**, **Look toward the camera** and **Check eye visibility** are prompts to adjust the scene. Lip reading stops when the head turns more than 30° from the camera. Expression and movement readings continue up to 40°.
 
 Click **Overlay** to hide or show the tracking lines. Yellow traces the mouth and blue marks other tracked shapes. This changes the display only. If a second person enters, tracking may pause or become confused. The app does not verify identity.
 
@@ -157,8 +157,9 @@ The dial appears during the round. The switch controls this card independently o
 | Display | How to read it |
 | --- | --- |
 | **Calibrating** | The app is collecting ten usable seconds. Pauses in tracking or silence can lengthen the wait. |
-| **Baseline change** | The app compares the size of current changes with 50 samples of your earlier behavior, starting with calibration and extending to the last minute. Changes in either direction count once they have lasted a second, or two seconds of speech for pitch, but a drop in pitch or lip press counts a quarter as much as a rise. A lasting change slowly becomes part of the reference. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
-| **Using** and **Most changed** | The first line identifies available signals. The second highlights up to three changes contributing most strongly. The mix can include lip press, lowered brows, head turn, hand or torso motion, blink rate and voice pitch. |
+| **Baseline change** | The app compares the size of current changes with 50 samples of your earlier behavior, starting with calibration and extending to the last minute. Changes in either direction count once they have lasted a second, or two seconds of speech for pitch, but a drop in pitch, lip press or chin height, or a more pleasant face, counts a quarter as much as the opposite. A lasting change slowly becomes part of the reference. At the 80th percentile the change exceeded 40 of those samples after a small allowance for jitter. |
+| **Voice**, **Face** and **Body** | The same comparison for each group of signals alone. The dial combines them, so several moderate changes together can move it further than one. A dash means that the group has no usable signal. |
+| **Using** and **Most changed** | The first line identifies available signals. The second highlights up to three changes contributing most strongly. The mix can include voice pitch, lip press, lowered brows, blink rate, facial expression, chin raise, head turn and hand or torso motion. |
 | **Near your usual range** | The contributing signals are close to the starting reference. A measured zero is possible. |
 | **Scripted lie match** | The main dial now shows how closely the last eight seconds match your scripted false examples. 50% favors neither answer. Read the held-out result and the smaller **Baseline change** line separately. See the [game instructions](#6-play-the-scripted-comparison-game). |
 | **—** | The app lacks a fresh, usable reading. Wait for the status to clear before interpreting the dial. |

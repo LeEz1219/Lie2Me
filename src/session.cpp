@@ -362,6 +362,8 @@ struct Session::Impl {
         }
         if (r.erase("expression_error")) {
             std::lock_guard lock(mu);
+            if (meter)
+                meter->restartExpression();
             models["expression"] = "error";
             expressionDevice = {};
             warn("FMAE failed during inference. Using MobileFaceNet for this session.");
@@ -411,7 +413,7 @@ struct Session::Impl {
     }
     void videoLoop() {
         // File-only batching. Never delay live preview for a second frame.
-        bool pair = cfg.fast && tracker && src.fps >= 20 && availableProcessors() >= 8;
+        bool pair = cfg.fast && tracker && src.fps >= 20 && availableProcessors() >= 4;
         std::array<Image, 2> batch;
         while (vq.receive(batch[0])) {
             if (discard)

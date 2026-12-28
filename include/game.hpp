@@ -36,7 +36,7 @@ class Game {
         std::map<int, Reading> ready;
         string note;
     };
-    std::array<Track, 7> signals{};
+    std::array<Track, 9> signals{};
     deque<Row> videoRows, audioRows;
     deque<std::pair<double, double>> pitchHistory;
     deque<double> blinks;
@@ -51,6 +51,8 @@ class Game {
     void video(double, const Json &);
     void audio(double, const Json &);
     Json state(double) const;
+    // Another expression model scores the same face differently.
+    void restartExpression();
     static Json empty(string status, double elapsed = 0);
 };
 } // namespace sl

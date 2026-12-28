@@ -114,11 +114,15 @@ the size of smoothed departures in either direction relative to each signal's
 reference mean and scale. A departure counts only as far as it has lasted for a
 second on the same side, or for two seconds of speech in the case of pitch. The
 weights of the cues follow their average effect in published experiments, with
-pitch first and lip press second. Both tend to rise in false statements, so a
-drop in either counts a quarter as much.
+pitch first, then lip press, chin raise and facial expression. The first three
+tend to rise in false statements and the face tends to look less pleasant, so
+the opposite counts a quarter as much. **Voice**, **Face** and **Body** show the
+same comparison for each group of cues alone.
 
 The meter compares only signals that are calibrated and currently usable. Small
-differences within a jitter margin count as ties and do not raise this rank.
+differences within a margin count as ties and do not raise this rank. The margin
+grows with the number and weight of the cues, so a head turn alone does not
+move the dial.
 Still, clear input can read zero. Missing or stale input displays a dash. Reset
 the baseline when the participant changes.
 

@@ -279,6 +279,61 @@ void smallRise() {
     assert(up > none + 15 && up > down + 15);
     assert(mean(60) == 100. && mean(-60) > 90.); // A large drop still counts.
 }
+// The dial combines voice, face and body. Each channel also has its own rank.
+void combinedChannels() {
+    struct Shift { double lips = 0, turn = 0, chin = 0, joy = 0, anger = 0, hz = 0; };
+    auto run = [](Shift s, bool expression = true, bool restart = false) {
+        Game m(true);
+        for (int i = 0; i <= 500; ++i) {
+            const double t = i / 25., on = t >= 15, wave = std::sin(t * 1.7);
+            Json scores = {{"lips_pressed", .1 + .01 * wave + on * s.lips}, {"brow_lower", .1 + .01 * wave},
+                           {"head_turn", .3 + .02 * wave + on * s.turn}, {"torso_motion", .1 + .02 * wave}};
+            if (expression) {
+                scores["expression_joy"] = .4 + .03 * wave + on * s.joy;
+                scores["expression_anger"] = .05 + on * s.anger;
+                for (auto key : {"expression_disgust", "expression_fear", "expression_sadness"})
+                    scores[key] = .02;
+            }
+            if (restart && i == 450)
+                m.restartExpression();
+            m.video(t, {{"faces", 1}, {"face", true}, {"scores", scores}, {"angles", {{"head_pitch", wave + on * s.chin}}}});
+            m.audio(t, {{"speech", true}, {"pitch_hz", 150 + 5 * wave + on * s.hz}});
+        }
+        return m.state(20.);
+    };
+    auto rank = [](const Json &state, const string &name) {
+        for (auto &c : state["channels"])
+            if (c["name"] == name)
+                return c["percentile"].get<double>();
+        return -1.;
+    };
+    auto uses = [](const Json &state, const string &name) { return has(state["contributing"], name); };
+
+    const auto still = run({});
+    assert(still["change_percentile"] == 0. && still["channels"].size() == 3);
+    assert(uses(still, "Chin raise") && uses(still, "Facial expression"));
+    // Each channel shows its own change and leaves the others alone.
+    const auto voice = run({.hz = 40}), face = run({.lips = .3}), body = run({.chin = 15});
+    assert(rank(voice, "Voice") == 100. && rank(voice, "Face") == 0. && rank(voice, "Body") == 0.);
+    assert(rank(face, "Face") == 100. && rank(face, "Voice") == 0. && rank(face, "Body") == 0.);
+    assert(rank(body, "Body") == 100. && rank(body, "Voice") == 0. && rank(body, "Face") == 0.);
+    for (auto *state : {&voice, &face, &body})
+        assert((*state)["change_percentile"] == 100.);
+    // A head turn says next to nothing about lying. It must not fill the dial.
+    const auto turned = run({.turn = .4});
+    assert(turned["change_percentile"] == 0. && rank(turned, "Body") > 0.);
+    // Changes too small to count on their own add up.
+    assert(run({.lips = .035})["change_percentile"] < 80. && run({.hz = 8})["change_percentile"] < 80. &&
+           run({.chin = 4})["change_percentile"] < 80.);
+    assert(run({.lips = .035, .chin = 4, .hz = 8})["change_percentile"] == 100.);
+    // A less pleasant face or a raised chin counts more than the opposite.
+    assert(run({.joy = -.3, .anger = .2})["points"] > run({.joy = .3})["points"]);
+    assert(rank(run({.joy = -.3, .anger = .2}), "Face") == 100.);
+    assert(rank(run({.chin = 4}), "Body") >= 80. && rank(run({.chin = -4}), "Body") < 50.);
+    // Without all seven scores, or right after a change of model, the rest go on.
+    for (const auto &state : {run({.hz = 40}, false), run({.hz = 40}, true, true)})
+        assert(!uses(state, "Facial expression") && uses(state, "Lip press") && state["change_percentile"] == 100.);
+}
 void sessionNorm() {
     Stats s;
     SessionNorm norm;
@@ -544,6 +599,7 @@ int main() {
     weights();
     game();
     meterStability();
+    combinedChannels();
     briefLoss();
     voicedBlocks();
     smallRise();

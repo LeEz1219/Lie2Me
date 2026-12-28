@@ -52,7 +52,9 @@ These results cover v0.1.1 during preparation of v0.1.2. Both cloud environments
 
 The installed desktop passed all 25 UI checks with a three-second generated video. Both speech modes passed the [keyword checks](tests/test_audio.cpp) on the fixed synthetic clip. English mode transcribed “jump” for “jumps.” This test checks that speech recognition works and does not measure word error rate.
 
-The existing v0.1.2 ZIP predates these changes. The current Lie Meter is newer than this run and has been built and tested on Ubuntu only. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
+**Ubuntu run of the current source.** On 28 December 2026 all ten CTest suites passed on Ubuntu 26.04.1 with GCC 15.2.0 and the complete set of 15 model files, in a four-CPU cloud container without a GPU. The desktop passed its interface test on a virtual display with the sample recording. A 37-second video played through a live session showed readings for voice, face and body.
+
+The existing v0.1.2 ZIP predates these changes. The current Lie Meter is newer than the Windows and Mac runs and has been built and tested on Ubuntu only. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
 
 ## 2. What to measure for each function
 
@@ -103,15 +105,15 @@ Undefined ratios are `null`. Report per-label and pooled counts. For example, 8 
 
 ### Baseline, Practice Lab and scripted comparison
 
-**Baseline change** in [game.cpp](src/game.cpp) uses 50 smoothed samples per usable signal. They cover the first ten seconds of observed time, then up to a minute that trails the present by at most ten seconds. Lip press, brow lowering, head turn, hand and torso motion, blink rate and voiced pitch can become ready at different times. For the current usable set, let $W$ be total cue weight, $m$ the weighted sum of absolute scaled departures from the reference means, each taken as its smallest value on one side over the last second (two seconds of speech for pitch), and $b_j$ the sum of unheld departures for reference index $j$. The rank is
+**Baseline change** in [game.cpp](src/game.cpp) uses 50 smoothed samples per usable signal. They cover the first ten seconds of observed time, then up to a minute that trails the present by at most ten seconds. Lip press, brow lowering, blink rate, facial expression, chin raise, head turn, hand and torso motion and voiced pitch can become ready at different times. For the current usable set, let $W$ be total cue weight, $m$ the weighted sum of absolute scaled departures from the reference means, each taken as its smallest value on one side over the last second (two seconds of speech for pitch), and $b_j$ the sum of unheld departures for reference index $j$. The rank is
 
 $$
-\frac{100}{50}\sum_{j=1}^{50}\mathbf{1}[b_j+0.025W \lt m].
+\frac{100}{50}\sum_{j=1}^{50}\mathbf{1}[b_j+0.05W \lt m].
 $$
 
 A constant trace gives zero. Missing or stale observations can suspend scoring. Test jitter just inside and outside the margin, upward and downward changes, a switched participant, long gaps and changes in which signals qualify. Estimate false excursions per quiet minute and recovery time after a standardized movement. Adjacent smoothed samples are correlated. A rank of 90 means 45 reference values cleared the comparison margin, with no implication of a 90% probability of deception.
 
-The cue weights follow the mean effect sizes in [DePaulo et al. 2003](https://doi.org/10.1037/0033-2909.129.1.74). A drop in pitch or lip press is multiplied by a quarter in both $m$ and $b_j$. A face lost for up to three seconds keeps the baseline.
+The cue weights follow the mean effect sizes in [DePaulo et al. 2003](https://doi.org/10.1037/0033-2909.129.1.74). A drop in pitch, lip press or chin height, or a more pleasant face, is multiplied by a quarter in both $m$ and $b_j$. The margin $0.05W$ keeps a cue with a small weight from filling the dial while the others are still. The same formula over the voice, face or body cues gives the three smaller readings. [PERFORMANCE.md](PERFORMANCE.md#voice-face-and-body-together) has the measurements. A face lost for up to three seconds keeps the baseline.
 
 **Practice Lab** uses [participant-specific examples](REFERENCE.md) from eight-second windows. Only matching feature sets compete. Missing labels are omitted. The feature vector excludes expression categories and facial tension. Each label needs at least six examples per answer, three sessions overall and two sessions per answer. [Reference code](src/reference.cpp) freezes the profile for the capture and excludes the current session. It scales differences by training standard deviations with floors, computes root-mean-square standardized distance and takes five nearest examples including all boundary ties.
 
