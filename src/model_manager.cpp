@@ -661,7 +661,9 @@ ModelManager::ModelManager(fs::path bundled, fs::path selected, fs::path home, D
 ModelManager::~ModelManager() = default;
 void ModelManager::maintain() {
     impl->tidy();
-    impl->auditor = std::jthread([this](std::stop_token stop) { impl->audit(stop); });
+    // Not through this->impl. libc++ clears that pointer before it destroys the
+    // state, while the thread may still be starting.
+    impl->auditor = std::jthread([state = impl.get()](std::stop_token stop) { state->audit(stop); });
 }
 Json ModelManager::action(const string &key, const Json &request) {
     return impl->action(key, request);

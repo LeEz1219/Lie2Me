@@ -155,7 +155,7 @@ These settings apply to this terminal. Reapply the `set` commands when opening a
 
 ### 4. Choose one dependency path and build
 
-**Faster release build.** The following two settings use the [release-only triplet](packaging/windows-release/triplets/x64-windows.cmake) and an [optional FFmpeg port](packaging/windows-release/ports/ffmpeg/portfile.cmake). The port verifies a fixed SHA-512 for the [shared LGPL Windows build of FFmpeg](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-18-12-47). It avoids compiling FFmpeg twice. These settings affect vcpkg in this prompt, so use a dedicated terminal.
+**Faster release build.** The following two settings use the [release-only triplet](packaging/windows-release/triplets/x64-windows.cmake) and an [optional FFmpeg port](packaging/windows-release/ports/ffmpeg/portfile.cmake). The port verifies a fixed SHA-512 for the [shared LGPL Windows build of FFmpeg](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45). The publisher keeps the last build of each month for two years and other builds for 14 days, so pin a month-end build when updating it. It avoids compiling FFmpeg twice. These settings affect vcpkg in this prompt, so use a dedicated terminal.
 
 ```bat
 set "VCPKG_OVERLAY_TRIPLETS=%CD%\packaging\windows-release\triplets"
@@ -189,13 +189,15 @@ python packaging\build-native.py --qt "%QT_ROOT_DIR%" --skip-bootstrap --smoke
 
 The second command reuses the inference SDK, reconfigures tests with the assets present, stages a fresh directory and runs a generated video from outside the source tree. The old stage is retained under `build\windows\previous-*` on a successful replacement. Look for the final `Built` line from the Python helper after `--smoke`. Windows can hide `Native desktop smoke passed.` in a GUI process. Running a Windows GUI program directly in Command Prompt can return immediately without console output. The Python helper waits for the process and checks its exit code.
 
-### 6. Check a hosted Windows run
+### 6. Check the hosted runs
 
-Use the release triplet and FFmpeg overlay in step 4 for both dependency installation and the CMake configure step. Budget for a cold build of the inference SDK and media libraries on the same runner. Cache `build/inference/bin` and `build/inference/lib` together, keyed on the bootstrap script. Keep the media cache separate and include the manifest and both overlays in its key.
+[Windows and macOS](https://github.com/LeEz1219/Lie2Me/actions/workflows/native.yml) builds the desktop on GitHub's Windows x64 and Apple silicon machines, runs the native suites and launches the installed app with a generated video. It runs for pull requests and for changes on `main`, except when only the guides change. To start it yourself, open **Actions → Windows and macOS → Run workflow**. The [workflow file](.github/workflows/native.yml) installs the same tools as the steps above. On Windows it calls `Build-Windows.cmd`.
 
-Verify baseline files in the checkout before calling the helper with `--smoke`. The installed video check needs the three tracking files and the FMAE weights in `models`. An external `LIE2ME_MODELS` directory can supply CTest but the installer only uses the checkout. The helper checks file sizes up front and launches the staged app and FFmpeg with only the staged binaries and Windows system directories on PATH.
+One job downloads and verifies the models with `setup.sh`, then shares them through the repository's cache. English lip reading stays out because of its non-commercial terms, so the lip suite skips its model checks. The inference libraries and the vcpkg packages are cached too, and compile again when the bootstrap script, the manifest or an overlay changes.
 
-Read the individual command timings and `build/windows/ctest.xml` for per-suite results. The `fmae` output reports the selected device and prediction durations. The `models` output separates bundle verification, model loading and the first prediction. Look for the loaded ggml DLL in `build/windows/Testing/Temporary/LastTest.log`. A CPU result for all four preferences is expected on a runner without a usable Vulkan adapter. Confirm GPU routing on a Windows machine with the intended adapter.
+Open a job for the timings of each command and suite. Its **logs** artifact holds `ctest.xml` and `LastTest.log` for 14 days. The `fmae` suite reports the selected device. The Windows runner has no usable Vulkan adapter, so a CPU result for all four preferences is expected. Confirm GPU routing, cameras and microphones on a real computer.
+
+GitHub cancels a macOS job that gets no machine within about 15 minutes. The job then has no steps and mentions capacity constraints. That says nothing about the app. Choose **Re-run failed jobs** later.
 
 ## macOS
 

@@ -54,7 +54,9 @@ The installed desktop passed all 25 UI checks with a three-second generated vide
 
 **Ubuntu run of the current source.** On 28 December 2026 all ten CTest suites passed on Ubuntu 26.04.1 with GCC 15.2.0 and the complete set of 15 model files, in a four-CPU cloud container without a GPU. The desktop passed its interface test on a virtual display with the sample recording. A 37-second video played through a live session showed readings for voice, face and body.
 
-The existing v0.1.2 ZIP predates these changes. The current Lie Meter is newer than the Windows and Mac runs and has been built and tested on Ubuntu only. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
+**Windows and Mac runs of the current source.** Also on 28 December, the [hosted runs](06-Build-and-Compile-Guide.md#6-check-the-hosted-runs) built this source on Windows Server 2022 x64 with MSVC 19.44 and on Apple silicon with macOS 26 and Xcode 26.6, both with Qt 6.10.2. Each passed all nine suites with ten model files, everything except English lip reading. The installed desktop passed all 25 interface checks with a three-second generated video. Expression analysis used the CPU on both. The first Mac run crashed in the model suite. A background check of the model files could outlive the state it reads if the app closed right after opening. That is fixed.
+
+The existing v0.1.2 ZIP predates these changes. Camera and microphone capture and Windows GPU acceleration still require hardware checks. See the [build guide](06-Build-and-Compile-Guide.md) to reproduce the automated checks.
 
 ## 2. What to measure for each function
 

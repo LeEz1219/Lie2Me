@@ -1,0 +1,189 @@
+# Build, test and launch the desktop on hosted Windows and Apple silicon machines.
+# These runners have no camera, microphone or physical GPU.
+name: Windows and macOS
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QT_VERSION: 6.10.2
+  QT_MODULES: qtwebengine qtwebchannel qtpositioning qtshadertools
+  AQT_VERSION: 3.3.0
+
+jobs:
+  # The checkpoint for expression analysis is a 3.6 GB download. Prepare the
+  # verified files once and share them through this repository's cache. English
+  # lip reading is limited to non-commercial research, so it stays out.
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.catalog.outputs.key }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: catalog
+        run: echo "key=models-$(sha256sum < models.tsv | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v5
+        with:
+          path: models
+          key: ${{ steps.catalog.outputs.key }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - name: Download and verify the models
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./setup.sh --models-only --without-lips
+
+  windows:
+    name: Windows x64
+    needs: models
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      VCPKG_ROOT: C:\src\vcpkg
+      VCPKG_DISABLE_METRICS: 1
+      VULKAN_SDK_VERSION: 1.4.370.0
+      VULKAN_SDK_SHA256: 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Qt
+        run: |
+          python -m pip install --quiet "aqtinstall==$env:AQT_VERSION"
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O C:\Qt -m (-split $env:QT_MODULES)
+          "QT_ROOT_DIR=C:\Qt\$env:QT_VERSION\msvc2022_64" >> $env:GITHUB_ENV
+      - name: Install vcpkg at the pinned baseline
+        run: |
+          $baseline = (Get-Content packaging\vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          git clone --quiet https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          git -C $env:VCPKG_ROOT checkout --quiet $baseline
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+      - id: sdk
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            build/inference/bin
+            build/inference/lib
+          key: inference-windows-${{ hashFiles('packaging/bootstrap-inference.py') }}
+      - name: Install the Vulkan SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          $setup = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+          $name = "vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe"
+          curl.exe -fsSL --retry 3 -o $setup "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/$name"
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:VULKAN_SDK_SHA256) { throw 'Unexpected Vulkan SDK download.' }
+          $root = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+          Start-Process $setup -Wait -ArgumentList '--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install'
+          if (!(Test-Path "$root\Lib\vulkan-1.lib")) { throw 'The Vulkan SDK is incomplete.' }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+      - name: Prepare the inference SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath') do call "%%i\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64
+          python packaging\bootstrap-inference.py
+      # Save each slow step as soon as it is done. A failing test then
+      # doesn't throw away an hour of compiling.
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            build/inference/bin
+            build/inference/lib
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
+      - id: libraries
+        uses: actions/cache/restore@v5
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-${{ hashFiles('packaging/vcpkg.json', 'packaging/windows-release/**') }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ needs.models.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      # The same launcher that people use, including its prerequisite checks.
+      - name: Build, test and launch
+        shell: cmd
+        run: Build-Windows.cmd --skip-bootstrap --smoke
+      - if: always() && steps.libraries.outputs.cache-hit != 'true' && hashFiles('build/windows/vcpkg_installed/vcpkg/status') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-logs
+          path: |
+            windows-build.log
+            build/windows/ctest.xml
+            build/windows/Testing/Temporary/LastTest.log
+          retention-days: 14
+
+  macos:
+    name: macOS on Apple silicon
+    needs: models
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Qt and the media libraries
+        run: |
+          brew install --quiet ninja ffmpeg@8 openssl@3 jpeg-turbo
+          python3 -m pip install --quiet "aqtinstall==$AQT_VERSION"
+          # shellcheck disable=SC2086 # One argument for each module
+          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -O "$HOME/Qt" -m $QT_MODULES
+          echo "QT_ROOT_DIR=$HOME/Qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+      - id: sdk
+        uses: actions/cache/restore@v5
+        with:
+          path: build/inference/lib
+          key: inference-macos-${{ hashFiles('packaging/bootstrap-inference.py') }}
+      - name: Prepare the inference SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: python3 packaging/bootstrap-inference.py
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/inference/lib
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ needs.models.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build, test and launch
+        run: python3 packaging/build-native.py --skip-bootstrap --smoke
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-logs
+          path: |
+            build/macos/ctest.xml
+            build/macos/Testing/Temporary/LastTest.log
+          retention-days: 14
