@@ -1,9 +1,10 @@
-# Use the LGPL shared build for the optional Windows release build.
-set(package "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-shared-8.1.zip")
+# Use the LGPL shared build for the optional Windows release build. The publisher
+# keeps the last build of each month for two years, but daily builds for 14 days.
+set(package "ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1.zip")
 vcpkg_download_distfile(archive
-    URLS "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/${package}"
+    URLS "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/${package}"
     FILENAME "${package}"
-    SHA512 5f07f38c20380cf8fa79deadb1978071dab9453933df06641d4e8fde2734754cbf5cd4c49062a01a76817906e6d75f0b3466e65f2bad14d9f44a2c10a2a650ab)
+    SHA512 c67e150ab936b78e68b36a1bf5e8f91b7254f14201b978984dde9633a5c4d296ea311ac5e7c8b01ad5075679944db574f4915a5a1b10c3c6d3d4a9dcfa10fa3c)
 vcpkg_extract_source_archive(src ARCHIVE "${archive}")
 file(INSTALL "${src}/include/" DESTINATION "${CURRENT_PACKAGES_DIR}/include")
 file(INSTALL "${src}/lib/" DESTINATION "${CURRENT_PACKAGES_DIR}/lib" FILES_MATCHING PATTERN "*.lib")
