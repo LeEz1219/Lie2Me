@@ -90,7 +90,7 @@ During HD playback, peak memory fell 16.9% while elapsed time stayed about the s
 
 ### Implementation notes
 
-The app retains a single chronological face tracker. For unpaced video at 20 fps or above with at least eight logical CPUs available, two independent pose trackers process alternating frames. Results are combined in time order. Playback and camera input keep one adaptive pose tracker. Under load it can reuse a recent pose to preserve face and lip processing. Coverage and scores can vary with the motion and the hardware.
+The app retains a single chronological face tracker. For unpaced video at 20 fps or above with at least four logical CPUs available, two independent pose trackers process alternating frames. Results are combined in time order. Playback and camera input keep one adaptive pose tracker. Under load it can reuse a recent pose to preserve face and lip processing. Coverage and scores can vary with the motion and the hardware.
 
 Audio and visual models can load in parallel. The media reader reuses a bounded number of RGB buffers after all consumers release them. Accurate face landmarks allow shorter alignment lookahead. A later lip draft can be skipped near a file's end, including any video already in the queue. Hidden tabs skip preview encoding. The desktop receives changed captions and events incrementally and the completed report remains self-contained.
 
@@ -163,6 +163,36 @@ The current meter was then compared with that version on recorded measurements o
 
 The lower response to brows, head, hands and falling pitch is intended. The published averages for those movements are close to zero, and pitch tends to rise rather than fall. In the footage, 81% of face losses lasted half a second or less, and each one used to erase the calibration.
 
+### Voice, face and body together
+
+The meter then gained two cues, chin raise and facial expression, a margin that grows with the total cue weight, and facial readings up to 40° from the camera instead of 30°. The comparison below is with the version in the table above.
+
+The 121 clips were divided by trial before any result was seen, so nobody appears on both sides. 72 clips from 16 trials guided the settings. The other 49 clips from 16 trials were measured once, after everything was fixed. The version in the table above had been set on all of the clips. The combined changes shift several cues at once. The published pattern shifts each cue by five times its [published effect](https://doi.org/10.1037/0033-2909.129.1.74), in units of the person's own variation. It shows how the dial responds if those effects are right, and it favors a meter that includes the new cues. Intervals come from resampling whole trials.
+
+| Measure, 49 held-out clips | Previous | Current | Difference, 95% interval |
+| --- | ---: | ---: | --- |
+| Voice, face and body shifted together, AUC | 0.652 | 0.850 | +0.151 to +0.290 |
+| Body cues, AUC | 0.612 | 0.814 | +0.114 to +0.328 |
+| Face cues, AUC | 0.716 | 0.788 | +0.026 to +0.121 |
+| Published pattern, AUC | 0.637 | 0.739 | +0.038 to +0.152 |
+| Lip press raised 0.1, AUC | 0.776 | 0.779 | −0.028 to +0.040 |
+| Pitch raised 3 semitones, AUC | 0.704 | 0.672 | −0.086 to +0.025 |
+| Head turn alone, AUC (0.5 is best) | 0.662 | 0.573 | −0.130 to −0.047 |
+| Unchanged readings at 80 or above | 11.2% | 11.6% | −4.0 to +8.4 points |
+| Share of time with a reading | 35% | 35% | |
+
+**False alarms did not improve.** On the clips that guided the settings they fell from 13.8% to 8.7%, but the held-out clips show no difference. A larger margin of 0.10 lowered them further on the first set. It also hid two thirds of the pitch rises that used to reach the 80th percentile, so it was rejected.
+
+Facial readings were available in 66% of all frames instead of 52%, and blinks could be seen in 36% instead of 26%. Most of the gain comes from one trial filmed from the side. In the held-out clips facial readings rose from 60% to 64%. From 30° to 40° the coefficients were as steady as from 20° to 30°, and readings from the left and right eye still agreed (r = 0.86 to 0.91). Beyond 40° that agreement fell to 0.53.
+
+With sound alone little changed. On 33 speakers of LibriSpeech test-other, not used before, a rise of 3 semitones gave an AUC of 0.791 instead of 0.785, and unchanged readings reached 80 5.4% of the time instead of 5.7%.
+
+The expression cue was checked on 96 posed clips from eight actors of [RAVDESS](https://doi.org/10.5281/zenodo.1188976). Compared with the same actor's neutral face, it ranked sad, angry, fearful and disgusted faces above neutral ones with an AUC of 0.97 for FMAE and 0.92 for MobileFaceNet. Both ranked every happy clip below neutral. Posed faces are easier than spontaneous ones. The footage was measured with MobileFaceNet, because FMAE is too slow on the CPU used here.
+
+### Offline analysis on four CPUs
+
+Two pose trackers now share the frames of a file from four logical CPUs instead of eight. On a four-CPU cloud machine, analyzing a 37-second clip took 33.9 seconds instead of 46.8 with sound, lips and tracking, and 28.9 instead of 43.4 for video alone (two runs each, without FMAE). Three other clips took 20–25% less time. Captions, event counts and mean measurements were the same in all of them, and 200 of 200 frames compared one by one were identical. Clips below 20 fps, live input and playback at normal speed work as before.
+
 ### Scripted lie match
 
 In simulated practice profiles, three real differences of 0.8 standard deviations gave an AUC of 0.78 on new sessions after ten sessions of eight answers, compared with 0.57 for the previous five-neighbor vote. The dial appeared for about six in ten of these profiles after 40 answers and for nearly all after 80. With differences as small as the published averages, both versions stayed near 0.5.
@@ -171,4 +201,6 @@ A second test ran complete sessions through the app with recorded speech. The fa
 
 ### Real statements
 
-**None of this shows that the app detects lies.** On 113 usable clips of real false and true statements, a model of the same cues reached an AUC of 0.59 for new speakers. The 95% interval of 0.48 to 0.68 includes chance. A control that saw only the video size, frame rate, bit rate and audio format reached 0.55 on the same clips, and the two cannot be told apart. Tested on other clips of the same speaker, the control reached 0.90 and the cues 0.87. Any apparent success on this footage can come from how it was recorded.
+**None of this shows that the app detects lies.** On the 77 clips of real false and true statements with at least three seconds of readings, the average *Baseline change* had an AUC of 0.52. The 95% interval of 0.41 to 0.72 includes chance. The previous version had 0.49.
+
+On 113 usable clips of real false and true statements, a model of the same cues reached an AUC of 0.59 for new speakers. The 95% interval of 0.48 to 0.68 includes chance. A control that saw only the video size, frame rate, bit rate and audio format reached 0.55 on the same clips, and the two cannot be told apart. Tested on other clips of the same speaker, the control reached 0.90 and the cues 0.87. Any apparent success on this footage can come from how it was recorded.

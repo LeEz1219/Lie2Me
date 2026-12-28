@@ -607,6 +607,11 @@ Values shapeScores(const Values& b) {
 bool eyeScore(const std::string& key) {
     return key == "brow_raise" || key == "brow_lower" || key == "eye_closure";
 }
+// Lip reading needs a frontal mouth. Expression and movement scores compare a
+// person with themselves and stay as steady up to 40 degrees. Past that, the
+// two eyes no longer agree.
+constexpr double lipYaw = 30, cueYaw = 40, maxPitch = 25, maxRoll = 28;
+constexpr auto profile = "Look toward the camera";
 struct Ref { Point mid; double span, roll, lateral; };
 struct Held { double start; bool fired; };
 using Wrists = std::array<std::optional<Point>, 2>;
@@ -628,6 +633,7 @@ struct Measurements::Impl {
     double rest = .08;
     std::optional<double> expression, tension;
     std::unique_ptr<ExpressionModel> classifier;
+    bool classified = false; // The classifier saw the current frame.
 
     void clearFace() {
         faceRef.reset();
@@ -780,6 +786,7 @@ struct Measurements::Impl {
             scores["facial_tension"] = joint;
         }
         if (!classifier) return;
+        classified = true;
         auto xy = [](Point p) { return ExpressionModel::Point{p.x, p.y}; };
         ExpressionModel::Anchors points{xy(eyes[0]), xy(eyes[1]), xy(f[1]), xy(f[61]), xy(f[291])};
         if (points[3].x > points[4].x) std::swap(points[3], points[4]);
@@ -862,15 +869,17 @@ struct Measurements::Impl {
         }
         faceRef = Ref{mid, span, angle, lateral};
         out["angles"]["head_roll"] = rounded(angle, 100);
-        bool turned = std::abs(lateral) > .24;
+        // Without a head matrix only the coarse nose offset is left.
+        bool turned = std::abs(lateral) > .24, angled = false;
         if (auto head = headAngles(faces)) {
             out["angles"]["head_yaw"] = rounded(head->x, 100);
             out["angles"]["head_pitch"] = rounded(head->y, 100);
             scores["head_turn"] = std::abs(head->x) / 40;
-            turned = std::abs(head->x) > 30 || std::abs(head->y) > 25;
+            turned = std::abs(head->x) > cueYaw || std::abs(head->y) > maxPitch;
+            angled = std::abs(head->x) > lipYaw;
         } else scores["head_turn"] = std::abs(lateral) / .32;
-        if (std::abs(angle) > 28 || turned) {
-            out["quality"] = "Look toward the camera";
+        if (std::abs(angle) > maxRoll || turned) {
+            out["quality"] = profile;
             return;
         }
 
@@ -888,7 +897,13 @@ struct Measurements::Impl {
         out["eye_ok"] = eyeOk;
         if (eyeOk) for (const auto& [k, v] : shapes) if (eyeScore(k)) scores[k] = v;
         const char* issue = mouth(frame, f, eyes, hands, span, raw, shapes, out, scores);
-        out["quality"] = issue ? issue : (eyeOk ? "ready" : "Check eye visibility");
+        out["quality"] = angled ? profile : issue ? issue : (eyeOk ? "ready" : "Check eye visibility");
+        if (angled) {
+            out["lip_ok"] = false;
+            out["lip_features"] = Json::array();
+            out.erase("alignment");
+            scores.erase("mouth_motion");
+        }
         if (!issue && eyeOk) {
             const bool large = classifier && classifier->usingFmae();
             expressions(frame, dt, eyes, f, scores);
@@ -914,6 +929,7 @@ struct Measurements::Impl {
         validate(frame);
         double t = frame.t;
         if (t < lastTime || !std::isfinite(age) || age < 0) throw std::invalid_argument("Invalid timing");
+        classified = false;
         double dt = lastTime < 0 ? 0 : t - lastTime;
         bool gap = lastTime >= 0 && (dt <= 0 || dt > .25);
         if (gap) {
@@ -969,7 +985,7 @@ struct Measurements::Impl {
         if (!out.at("lip_ok").get<bool>()) lipHistory.clear();
         if (!scores.contains("happy")) expression.reset();
         if (!scores.contains("facial_tension")) tension.reset();
-        if (classifier && out.at("quality") != "ready") classifier->reset();
+        if (classifier && !classified) classifier->reset();
         if (!out.at("rapid_ok").get<bool>()) pulses = {};
         holdEvents(t, scores, fresh, out["events"]);
         for (const auto& [k, v] : scores) out["scores"][k] = rounded(clipped(v));

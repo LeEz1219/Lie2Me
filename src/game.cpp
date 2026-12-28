@@ -1,22 +1,49 @@
 #include "game.hpp"
 #include <numeric>
 namespace sl {
+enum Channel { Voice, Face, Body };
+static constexpr const char *channelNames[] = {"Voice", "Face", "Body"};
 struct Cue {
     const char *key;
     const char *name;
+    Channel channel;
     double weight, scale;
     double drop = 1; // How much a decrease counts against an increase.
 };
+enum { LipPress, BrowLower, HeadTurn, HandMotion, TorsoMotion, Blink, Pitch, Chin, Expression };
 // Weights follow the mean effect sizes in DePaulo et al. 2003 (doi 10.1037/0033-2909.129.1.74),
-// relative to pitch at d = .21. Lip press .16, blinks .07, posture shifts .05, brow lowering .04, head
-// movement .02 and hand movement 0. Only pitch and lip press differ reliably between true and false
-// statements. The rest keep a small say because this person may be an exception.
-// Both reliable cues go up in false statements. Counting drops in full would hide a small rise, since
-// ordinary speech wanders to both sides of its mean.
-static const Cue cues[] = {{"lips_pressed", "Lip press", .75, .25, .25}, {"brow_lower", "Brow lowering", .2, .25},
-                           {"head_turn", "Head turn", .1, .35},          {"hand_motion", "Hand motion", .1, .35},
-                           {"torso_motion", "Torso motion", .25, .30},   {"blink", "Blink rate", .35, .25},
-                           {"pitch", "Voice pitch", 1, .15, .25}};
+// relative to pitch at d = .21. Lip press .16, facial pleasantness -.12, blinks .07, posture shifts .05,
+// brow lowering .04, head movement -.02 and hand movement 0. Chin raise is .25, but from four studies that
+// disagree, and a tilted head has other causes, so it gets half of its share. Only pitch, lip press, chin
+// raise and pleasantness differ reliably between true and false statements. The rest keep a small say
+// because this person may be an exception.
+// Each reliable cue has a direction. Counting the opposite in full would hide a small change, since
+// ordinary behavior wanders to both sides of its mean.
+static const Cue cues[] = {{"lips_pressed", "Lip press", Face, .75, .12, .25},
+                           {"brow_lower", "Brow lowering", Face, .2, .25},
+                           {"head_turn", "Head turn", Body, .1, .35},
+                           {"hand_motion", "Hand motion", Body, .1, .35},
+                           {"torso_motion", "Torso motion", Body, .25, .30},
+                           {"blink", "Blink rate", Face, .35, .25},
+                           {"pitch", "Voice pitch", Voice, 1, .15, .25},
+                           {"head_pitch", "Chin raise", Body, .6, 10, .25}, // Degrees
+                           {"expression", "Facial expression", Face, .57, .25, .25}};
+// A change must outweigh the reference by this share of the total weight. Without
+// it, a head turn or another cue with almost no evidence behind it could fill the
+// dial whenever everything else is still.
+static constexpr double margin = .05;
+// From 0 for a clearly pleasant face to 1 for a clearly unpleasant one.
+static std::optional<double> unpleasant(const Json &scores) {
+    double x = 1;
+    for (auto [key, sign] : {std::pair{"expression_joy", -1}, {"expression_anger", 1}, {"expression_disgust", 1},
+                             {"expression_fear", 1}, {"expression_sadness", 1}}) {
+        auto it = scores.find(key);
+        if (it == scores.end() || !it->is_number())
+            return {};
+        x += sign * it->get<double>();
+    }
+    return x / 2;
+}
 void Game::Track::update(double stamp, double v, double bridge) {
     if (!std::isfinite(v) || stamp <= t)
         return;
@@ -51,7 +78,7 @@ void Game::Track::update(double stamp, double v, double bridge) {
     t = stamp;
 }
 Game::Reading Game::Track::score(int i) {
-    const double scale = cues[i].scale * (i == 6 ? std::max(65., base) : 1.);
+    const double scale = cues[i].scale * (i == Pitch ? std::max(65., base) : 1.);
     const double noise = std::min(scale, std::sqrt(variance));
     const double points = std::clamp((fast - base - .25 * noise) / std::max(scale, 1.5 * noise), 0., 1.);
     // A percentile requires actual observations. Compare both upward and
@@ -70,7 +97,7 @@ Game::Reading Game::Track::score(int i) {
     double change = departure(fast);
     // About half of running speech is voiced, so a second of voiced sound
     // takes two. With less, ordinary intonation raises twice the false alarms.
-    for (auto it = history.end() - (i == 6 ? 2 * hold : hold); it != history.end(); ++it)
+    for (auto it = history.end() - (i == Pitch ? 2 * hold : hold); it != history.end(); ++it)
         change = std::min(change, (*it > center) == (fast > center) ? departure(*it) : 0.);
     return {points, change / unit, baseline};
 }
@@ -93,8 +120,8 @@ void Game::pitch(double t, double hz) {
         // Fewer than half of the blocks in running speech are voiced. Count the
         // consonants and short pauses between them, or ten seconds of talking
         // would take most of half a minute.
-        signals[6].update(t, hz, 1.);
-        record(audioRows, t, {6});
+        signals[Pitch].update(t, hz, 1.);
+        record(audioRows, t, {Pitch});
     } else
         record(audioRows, t, {}, "Waiting for clear speech");
 }
@@ -109,6 +136,7 @@ void Game::resetFace(double t) {
     for (auto [stamp, hz] : pitchHistory)
         pitch(stamp, hz);
 }
+void Game::restartExpression() { signals[Expression] = {}; }
 void Game::audio(double t, const Json &m) {
     if (t <= conflict || (!pitchHistory.empty() && t <= pitchHistory.back().first))
         return;
@@ -154,15 +182,24 @@ void Game::video(double t, const Json &v) {
     }
     vector<int> valid;
     auto &scores = v.at("scores");
-    for (int i = 0; i < 5; i++) {
+    for (int i = LipPress; i <= TorsoMotion; i++) {
         auto key = cues[i].key;
         if (!scores.contains(key) || !scores[key].is_number())
             continue;
-        if ((!i && !v.value("mouth_ok", v.value("lip_ok", true))) || (i == 1 && !v.value("eye_ok", true)) ||
-            (i >= 3 && !v.value("pose_fresh", true)))
+        if ((i == LipPress && !v.value("mouth_ok", v.value("lip_ok", true))) ||
+            (i == BrowLower && !v.value("eye_ok", true)) || (i >= HandMotion && !v.value("pose_fresh", true)))
             continue;
         signals[i].update(t, scores[key]);
         valid.push_back(i);
+    }
+    if (auto angles = v.find("angles"); angles != v.end())
+        if (auto pitch = angles->find("head_pitch"); pitch != angles->end() && pitch->is_number()) {
+            signals[Chin].update(t, *pitch);
+            valid.push_back(Chin);
+        }
+    if (auto x = unpleasant(scores)) {
+        signals[Expression].update(t, *x);
+        valid.push_back(Expression);
     }
     if (v.value("rapid_ok", false) && v.value("eye_ok", true)) {
         if (lastEye < 0 || t - lastEye > .26) {
@@ -177,8 +214,8 @@ void Game::video(double t, const Json &v) {
         while (!blinks.empty() && t - blinks.front() > 10)
             blinks.pop_front();
         if (t - eyeStart >= 5) {
-            signals[5].update(t, blinks.size() / std::min(10., t - eyeStart));
-            valid.push_back(5);
+            signals[Blink].update(t, blinks.size() / std::min(10., t - eyeStart));
+            valid.push_back(Blink);
         }
     }
     record(videoRows, t, valid, valid.empty() ? "Waiting for reliable tracking" : "");
@@ -203,9 +240,27 @@ Json Game::state(double now) const {
         return empty("Waiting for one visible face");
     if (v && !v->note.empty())
         return empty(v->note);
-    double at = std::min(v ? v->t : now, a ? a->t : now), progress = 0, sum = 0, w = 0;
-    Baseline reference{};
-    double magnitude = 0;
+    double at = std::min(v ? v->t : now, a ? a->t : now), progress = 0, sum = 0;
+    // The last total covers all channels.
+    struct Total {
+        Baseline reference{};
+        double magnitude = 0, weight = 0;
+        void add(const Reading &x, double b) {
+            magnitude += b * x.change;
+            weight += b;
+            for (size_t j = 0; j < samples; ++j)
+                reference[j] += b * (*x.baseline)[j];
+        }
+        // Strict rank with a margin. A still face or constant pitch stays at
+        // zero, even if the tracker produces sub-resolution jitter.
+        double rank() const {
+            return 100. * std::count_if(reference.begin(), reference.end(), [&](double x) {
+                return x + margin * weight < magnitude;
+            }) / samples;
+        }
+    };
+    std::array<Total, std::size(channelNames) + 1> totals;
+    auto &all = totals.back();
     string note = "Waiting for usable signals";
     vector<std::pair<double, string>> strongest;
     Json used = Json::array(), changes = Json::array();
@@ -226,16 +281,14 @@ Json Game::state(double now) const {
         for (const auto &[i, x] : r->ready) {
             const double b = cues[i].weight;
             sum += b * x.points;
-            magnitude += b * x.change;
-            for (size_t j = 0; j < samples; ++j)
-                reference[j] += b * (*x.baseline)[j];
-            w += b;
+            all.add(x, b);
+            totals[cues[i].channel].add(x, b);
             used.push_back(cues[i].name);
             if (x.change > .025)
                 strongest.emplace_back(-x.change * b, cues[i].name);
         }
     }
-    if (!w)
+    if (!all.weight)
         return empty(progress >= 10. - 1e-6 ? "Rechecking signal"
                      : progress > 0         ? "Calibrating"
                                             : note,
@@ -244,13 +297,13 @@ Json Game::state(double now) const {
     for (auto &entry : strongest)
         if (changes.size() < 3)
             changes.push_back(entry.second);
-    // Strict rank with a small deadband. A still face or constant pitch
-    // stays at zero, even if the tracker produces sub-resolution jitter.
-    const auto below = std::count_if(reference.begin(), reference.end(), [&](double x) {
-        return x + .025 * w < magnitude;
-    });
-    return {{"points", rnd(100 * sum / w, 2)},
-            {"change_percentile", 100. * below / samples},
+    Json channels = Json::array();
+    for (size_t i = 0; i < std::size(channelNames); ++i)
+        if (totals[i].weight)
+            channels.push_back({{"name", channelNames[i]}, {"percentile", totals[i].rank()}});
+    return {{"points", rnd(100 * sum / all.weight, 2)},
+            {"change_percentile", all.rank()},
+            {"channels", channels},
             {"baseline_samples", samples},
             {"cues", used.size()},
             {"status", "Change from baseline"},

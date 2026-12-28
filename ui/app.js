@@ -80,6 +80,13 @@ const face=['smile','brow_raise','eye_closure','mouth_motion'],body=['head_turn'
 $('meters').innerHTML=group('face','Facial expression',face)+group('body','Body language',body)
 $('expressionRows').innerHTML=Object.entries(expressions).map(([k,name])=>
  '<div class="expressionRow"><span>'+name+'</span><div class="meter"><div id="bar'+k+'"></div></div><b id="val'+k+'">—</b></div>').join('')
+// One row for each part of the baseline change. The dial combines them.
+const channelMeters=['Voice','Face','Body'].map(name=>{
+ const row=document.createElement('div')
+ row.innerHTML='<span>'+name+'</span><b>—</b><div class="meter"><div></div></div>'
+ $('gameChannels').append(row)
+ return {name,row,value:row.querySelector('b'),bar:row.querySelector('.meter div')}
+})
 const expressionMeters=[...Object.keys(expressions),'facial_tension'].map(key=>({
  key,bar:$('bar'+key),value:$('val'+key),row:$('val'+key).parentElement
 }))
@@ -514,12 +521,24 @@ function renderGame(s={}){
   gameExpiry=setTimeout(()=>renderGame(),1500)
  }else if(game?.change_percentile!=null)note='Waiting for fresh signals'
  setText('lieNote',note||'Waiting for usable signals')
+ renderChannels(scored?game.channels:null)
  $('gameSources').hidden=!scored||(!match&&!game.contributing?.length)
  setText('gameSources',!scored?'':match?'Baseline change · '+ordinal(game.change_percentile)+' percentile':
   game.contributing?.length?'Using '+game.contributing.join(' · '):'')
  $('gameChanges').hidden=!scored
  setText('gameChanges',!scored?'':match?'Right on '+pct(game.scripted_match.balanced_accuracy)+' of answers in held-out sessions':
   game.changes?.length?'Most changed · '+game.changes.join(' · '):'Near your usual range')
+}
+function renderChannels(channels){
+ $('gameChannels').hidden=!channels?.length
+ for(const {name,row,value,bar} of channelMeters){
+  const rank=channels?.find(c=>c.name===name)?.percentile
+  const valid=Number.isFinite(rank)
+  row.classList.toggle('unmeasured',!valid)
+  row.title=valid?name+' · '+ordinal(rank)+' percentile':name+' · no usable signal'
+  value.textContent=valid?Math.round(rank):'—'
+  bar.style.width=valid?rank+'%':'0%'
+ }
 }
 const matchStatus={insufficient:'Need labels',incompatible:'Other inputs',out_of_range:'Unfamiliar',warming_up:'Learning session',waiting:'Need steady face'}
 function practiceRows(s){
@@ -639,13 +658,15 @@ function smokeExpressions(s){
 // then immediately restore the real session with no synthetic data stored.
 function smokeMeter(s){
  const meter=$('meterReading')
- const sample={t:12,change_percentile:100,baseline_samples:50,cues:1,contributing:['Voice pitch']}
+ const sample={t:12,change_percentile:100,baseline_samples:50,cues:1,contributing:['Voice pitch'],
+  channels:[{name:'Voice',percentile:100}]}
  const state={game_enabled:true,kinds:['audio'],duration:12,game:sample}
  try{
   if($('gameTitle').textContent.trim()!=='Lie Meter Experimental'||!$('practice').disabled)return false
   renderGame(state)
   if($('meterMetric').textContent!=='Baseline change'||$('lie').textContent!=='100th percentile'||
-     meter.getAttribute('aria-valuenow')!=='100.0')return false
+     meter.getAttribute('aria-valuenow')!=='100.0'||$('gameChannels').hidden||
+     channelMeters.map(c=>c.value.textContent).join()!=='100,—,—')return false
   renderGame({...state,reference_enabled:true,neighbors:{scripted_false:{status:'insufficient'}}})
   if($('meterPractice').textContent!=='Add practice labels'||$('meterMetric').textContent!=='Baseline change')return false
   sample.scripted_match={percent:81,balanced_accuracy:.75,windows:24}
@@ -653,7 +674,7 @@ function smokeMeter(s){
   if($('meterMetric').textContent!=='Scripted lie match'||$('lie').textContent!=='81% match'||
      meter.getAttribute('aria-valuetext')!=='81% match'||!$('gameChanges').textContent.startsWith('Right on 75%'))return false
   renderGame({...state,duration:14})
-  return $('lie').textContent==='—'&&!meter.hasAttribute('aria-valuenow')&&$('gameSources').hidden
+  return $('lie').textContent==='—'&&!meter.hasAttribute('aria-valuenow')&&$('gameSources').hidden&&$('gameChannels').hidden
  }finally{renderGame(s)}
 }
 async function checkSmoke(s){

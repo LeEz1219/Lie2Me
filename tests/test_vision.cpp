@@ -194,6 +194,42 @@ void checkSignals() {
     require(!x.run(4.1).at("angles").contains("head_yaw"), "invalid transform");
 }
 
+// A face turned past 30 degrees is no use for lip reading, but it can still be
+// compared with itself.
+void checkTurnedFace() {
+    std::array<float,16> m{};
+    Matrix matrix{4, 4, m.data()};
+    auto turn = [&](double yaw, double pitch = 0) {
+        const float cy = std::cos(yaw/57.29578), sy = std::sin(yaw/57.29578), cp = std::cos(pitch/57.29578), sp = std::sin(pitch/57.29578);
+        m = {cy,0,-sy,0, -sy*sp,cp,-cy*sp,0, sy*cp,sp,cy*cp,0, 0,0,-40,1};
+    };
+    Fixture x;
+    x.face.matrices = {&matrix, 1};
+    x.score("mouthPressLeft", .4f);
+    x.score("mouthPressRight", .4f);
+    double t = 0;
+    for (double yaw : {0., 29., -29.}) {
+        turn(yaw);
+        auto r = x.run(t += .04);
+        require(r["quality"] == "ready" && r["lip_ok"] == true && r.contains("alignment"), "frontal face");
+    }
+    for (double yaw : {31., -35., 39.}) {
+        turn(yaw);
+        x.run(t += .04);
+        auto r = x.run(t += .1);
+        require(r["quality"] == "Look toward the camera" && r["lip_ok"] == false && r["lip_features"].empty() &&
+                !r.contains("alignment") && !r["scores"].contains("mouth_motion"), "lip reading from the side");
+        require(r["eye_ok"] == true && r["mouth_ok"] == true && r["rapid_ok"] == true &&
+                r["scores"].at("lips_pressed") > .3 && r["scores"].contains("brow_lower"), "lost a turned face");
+    }
+    for (auto [yaw, pitch] : {std::pair{41., 0.}, {-60., 0.}, {0., 26.}, {35., -26.}}) {
+        turn(yaw, pitch);
+        auto r = x.run(t += .04);
+        require(r["quality"] == "Look toward the camera" && r["eye_ok"] == false && r["mouth_ok"] == false &&
+                !r["scores"].contains("lips_pressed") && r["angles"].contains("head_pitch"), "face turned too far");
+    }
+}
+
 void checkPan() {
     std::mt19937 rng(10);
     std::vector<uint8_t> texture(W*H);
@@ -314,6 +350,7 @@ int main(int argc, char** argv) {
         checkTracking();
         checkPoseCoverage();
         checkSignals();
+        checkTurnedFace();
         checkPan();
         if (argc > 1) checkModels(argv[1]);
         std::cout << "Vision checks passed" << (argc > 1 ? " with MediaPipe" : "") << '\n';

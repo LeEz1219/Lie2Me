@@ -206,6 +206,10 @@ input:disabled~.switchTrack{opacity:.55}.gameSwitch #game:disabled,.modelSwitch 
  #lie{font-size:18px}
 }
 #gameSources{padding:0 24px 10px}
+#gameChannels:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 24px 10px;font-size:12px;color:var(--secondary)}
+#gameChannels b{float:right;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+#gameChannels .meter{margin-top:5px;clear:both}#gameChannels .meter div{background:var(--violet)}
+#gameChannels .unmeasured b{color:var(--muted)}
 .game .cardhead{flex-wrap:wrap;gap:8px}
 #gameChanges{font-size:13px;padding:0 24px 6px;line-height:1.5;color:var(--violet)}
 .settingsrow{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;border-top:1px solid var(--line);padding:14px 22px;font-size:13px}
