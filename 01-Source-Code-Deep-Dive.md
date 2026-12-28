@@ -333,7 +333,7 @@ The index covers 697 named definitions in 62 files. A name can occur in multiple
 | [`ModelManager::Impl::restoreExpression`](src/model_manager.cpp#L471) | Fetch and check a large checkpoint, convert only the required tensors and remove scratch data. The source digest and converted digest refer to different byte streams. |
 | [`ModelManager::Impl::install`](src/model_manager.cpp#L496) | Select verified local copies or download missing data into staging, convert special assets, exercise the model, save the new manifest and retire the superseded pack. |
 | [`ModelManager::Impl::run`](src/model_manager.cpp#L599), [`ModelManager::Impl::action`](src/model_manager.cpp#L624) | Resolve the job in one worker and validate each command against its current track state. Cancellation requests cooperative stop and a second modifying operation cannot overlap. |
-| [`ModelManager::ModelManager`](src/model_manager.cpp#L659), [`ModelManager::~ModelManager`](src/model_manager.cpp#L661), [`ModelManager::action`](src/model_manager.cpp#L666), [`ModelManager::configure`](src/model_manager.cpp#L669) | Own the worker, expose model actions and snapshot selected roots, enabled tracks, processor and digest constraints into the next session's options. |
+| [`ModelManager::ModelManager`](src/model_manager.cpp#L659), [`ModelManager::~ModelManager`](src/model_manager.cpp#L661), [`ModelManager::action`](src/model_manager.cpp#L668), [`ModelManager::configure`](src/model_manager.cpp#L671) | Own the worker, expose model actions and snapshot selected roots, enabled tracks, processor and digest constraints into the next session's options. |
 
 ### [src/model_transfer.cpp](src/model_transfer.cpp)
 
@@ -577,7 +577,7 @@ The index covers 697 named definitions in 62 files. A name can occur in multiple
 
 | Source entry | Behavior and rationale |
 | --- | --- |
-| [`run`](packaging/build-native.py#L16), [`smoke`](packaging/build-native.py#L42), [`main`](packaging/build-native.py#L72) | Run commands fail-fast, generate a synthetic movie and test the installed app with an isolated profile. The driver configures host dependencies, builds, tests and promotes a successful staging directory. |
+| [`run`](packaging/build-native.py#L18), [`smoke`](packaging/build-native.py#L42), [`main`](packaging/build-native.py#L72) | Run commands fail-fast, generate a synthetic movie and test the installed app with an isolated profile. The driver configures host dependencies, builds, tests and promotes a successful staging directory. |
 
 ### [packaging/bundle-macos.py](packaging/bundle-macos.py)
 
