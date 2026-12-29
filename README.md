@@ -12,7 +12,7 @@ Lie2Me is an experimental lip reading and lie detection App that examines both l
 
 *At 23 seconds in [The missing keys](04-User-Guide.md#try-the-missing-keys), a synthetic voice is speaking at a higher pitch. The dial reaches the 100th percentile against this session’s baseline. A pitch change alone can do that. The meter cannot tell whether someone is lying.*
 
-## Try it in 42 seconds
+## Try it in seconds
 
 1. [Download the sample WAV](https://raw.githubusercontent.com/LeEz1219/Lie2Me/main/docs/demo/The%20missing%20keys.wav). No camera, microphone or personal recording is needed.
 2. Open **Model setup** and install **Audio to English**. In **Session**, click **Open file**, choose the WAV, select **Audio is English** and click **Start session**.
